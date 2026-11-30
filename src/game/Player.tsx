@@ -6,7 +6,7 @@ import { sfx } from '../audio/sound';
 import { askAria } from '../components/Narrator';
 import { controlsApi, interactTargets, occluders, player, touchInput } from './registry';
 import { useGame } from './store';
-import { endCinematic, updateCinematicCamera } from './cinematic';
+import { bindCinematicCamera, endCinematic, updateCinematicCamera } from './cinematic';
 import { cine, focus } from './registry';
 import { COLLIDERS, DYNAMIC_COLLIDERS, interactablesFor } from './world';
 import { activeCase } from './store';
@@ -59,6 +59,7 @@ export function Player() {
 
   useEffect(() => {
     if (import.meta.env.DEV) Object.assign(window, { __cam: camera, __interact: interact });
+    bindCinematicCamera(camera);
     // A new run: cancel any cinematic left over from a previous one.
     if (cine.active) endCinematic(true);
     cine.doorStart = -1;

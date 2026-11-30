@@ -7,6 +7,12 @@ import { useGame } from './store';
 
 const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * x * (x * (6 * x - 15) + 10)); // smootherstep
 const timers: ReturnType<typeof setTimeout>[] = [];
+let cam: THREE.Camera | null = null;
+
+/** The player camera, so a skipped cinematic can put the detective inside the hall. */
+export function bindCinematicCamera(c: THREE.Camera) {
+  cam = c;
+}
 
 export const END_POS = new THREE.Vector3(5, 1.65, 8.5);
 const END_LOOK = new THREE.Vector3(5, 1.6, 0);
@@ -30,6 +36,11 @@ export function endCinematic(skipped = false) {
   if (!cine.active) return;
   cine.active = false;
   timers.splice(0).forEach(clearTimeout);
+  // Whether it finished or was skipped, the detective always ends up inside the hall.
+  if (cam) {
+    cam.position.copy(END_POS);
+    cam.lookAt(END_LOOK);
+  }
   if (skipped) cine.doorStart = -1; // door eases shut
   useGame.getState().set({ cinematic: false });
 }

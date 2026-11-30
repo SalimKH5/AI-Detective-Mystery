@@ -155,7 +155,9 @@ export function Player() {
         moving = true;
       }
     }
+    const prevStep = Math.floor(bob.current / Math.PI);
     bob.current = moving ? bob.current + dt * 9 : bob.current * 0.9;
+    if (moving && Math.floor(bob.current / Math.PI) !== prevStep) sfx.step();
     camera.position.y = EYE + (moving ? Math.sin(bob.current) * 0.035 : 0);
     player.x = camera.position.x;
     player.z = camera.position.z;

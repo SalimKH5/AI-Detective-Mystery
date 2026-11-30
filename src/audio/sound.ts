@@ -20,33 +20,62 @@ export function initAudio() {
     const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AC) return;
     ctx = new AC();
+    // Compressor keeps loud thunder from clipping while letting quiet ambience be heard.
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -18;
+    comp.ratio.value = 4;
+    comp.connect(ctx.destination);
     master = ctx.createGain();
-    master.gain.value = enabled ? 0.9 : 0;
-    master.connect(ctx.destination);
+    master.gain.value = enabled ? 1 : 0;
+    master.connect(comp);
 
-    // Rain: looping filtered noise.
-    const rain = ctx.createBufferSource();
-    rain.buffer = noiseBuffer(ctx, 3);
-    rain.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'lowpass';
-    bp.frequency.value = 1800;
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 300;
+    // Keep the context alive: browsers can suspend it (tab switch, autoplay policy).
+    const resume = () => {
+      if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    };
+    document.addEventListener('pointerdown', resume);
+    document.addEventListener('keydown', resume);
+
+    // Rain: two looping noise layers — hiss of drops on glass + low rumble of the downpour.
+    const rainSrc = ctx.createBufferSource();
+    rainSrc.buffer = noiseBuffer(ctx, 4);
+    rainSrc.loop = true;
     rainGain = ctx.createGain();
-    rainGain.gain.value = 0.11;
-    rain.connect(bp).connect(hp).connect(rainGain).connect(master);
-    rain.start();
+    rainGain.gain.value = 0.5;
+    const hiss = ctx.createBiquadFilter();
+    hiss.type = 'bandpass';
+    hiss.frequency.value = 2500;
+    hiss.Q.value = 0.5;
+    const hissGain = ctx.createGain();
+    hissGain.gain.value = 0.45;
+    const rumble = ctx.createBiquadFilter();
+    rumble.type = 'lowpass';
+    rumble.frequency.value = 500;
+    const rumbleGain = ctx.createGain();
+    rumbleGain.gain.value = 0.7;
+    rainSrc.connect(hiss).connect(hissGain).connect(rainGain);
+    rainSrc.connect(rumble).connect(rumbleGain).connect(rainGain);
+    rainGain.connect(master);
+    rainSrc.start();
 
-    // Mansion ambience: low drone.
-    const drone = ctx.createOscillator();
-    drone.type = 'sine';
-    drone.frequency.value = 55;
-    const dg = ctx.createGain();
-    dg.gain.value = 0.035;
-    drone.connect(dg).connect(master);
-    drone.start();
+    // Slow swell of the storm (LFO on the rain volume).
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.08;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.15;
+    lfo.connect(lfoGain).connect(rainGain.gain);
+    lfo.start();
+
+    // Mansion ambience: an audible low hum (110 Hz + fifth), quiet.
+    for (const [f, v] of [[110, 0.03], [165, 0.015]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.value = v;
+      o.connect(g).connect(master);
+      o.start();
+    }
   } catch {
     ctx = null; // audio is optional
   }
@@ -54,7 +83,7 @@ export function initAudio() {
 
 export function setSoundEnabled(on: boolean) {
   enabled = on;
-  if (master && ctx) master.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.05);
+  if (master && ctx) master.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.05);
 }
 
 function tone(freq: number, dur: number, type: OscillatorType = 'sine', vol = 0.15, delay = 0, slideTo?: number) {
@@ -104,6 +133,21 @@ export const sfx = {
   open: () => whoosh(0.35, 400, 2200, 0.1),
   close: () => whoosh(0.3, 2000, 300, 0.08),
   denied: () => tone(160, 0.18, 'square', 0.06),
+  step: () => {
+    // Soft footstep on wood: short low-passed noise thump.
+    if (!ctx || !master) return;
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer(ctx, 0.12);
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.value = 350 + Math.random() * 150;
+    const g = ctx.createGain();
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0.35, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    src.connect(f).connect(g).connect(master);
+    src.start();
+  },
   thunder: () => {
     if (!ctx || !master) return;
     const dur = 3.5;
@@ -124,3 +168,8 @@ export const sfx = {
   win: () => [262, 330, 392, 523].forEach((f, i) => tone(f, 0.9, 'triangle', 0.1, i * 0.14)),
   lose: () => [330, 294, 247, 196].forEach((f, i) => tone(f, 0.9, 'sine', 0.1, i * 0.2)),
 };
+
+/** Debug helper (used to diagnose audio state). */
+export function audioDebug() {
+  return { hasCtx: !!ctx, state: ctx?.state, enabled, master: master?.gain.value, rain: rainGain?.gain.value, sampleRate: ctx?.sampleRate };
+}

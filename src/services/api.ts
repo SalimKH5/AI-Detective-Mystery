@@ -1,9 +1,12 @@
 import { SUSPECTS, type ClueId, type Emotion, type SuspectId } from '../data/mystery';
 import type { ChatMessage } from '../game/store';
 
+/** API origin: '' (same origin, dev server) or your PC via Tailscale Funnel on the deployed site. */
+export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+
 export async function checkAi(): Promise<{ online: boolean; model: string; kokoro: boolean }> {
   try {
-    const r = await fetch('/api/health', { signal: AbortSignal.timeout(3000) });
+    const r = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(3000) });
     const data = await r.json();
     return { online: !!data.ollama, model: data.model || '', kokoro: !!data.kokoro };
   } catch {
@@ -35,7 +38,7 @@ export async function ask(
     return scripted;
   }
   try {
-    const r = await fetch('/api/dialogue', {
+    const r = await fetch(`${API_BASE}/api/dialogue`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(25000),

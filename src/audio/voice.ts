@@ -5,6 +5,7 @@
 // Every spoken line is also shown as a subtitle (sound is never the only channel).
 import type { SuspectId } from '../data/mystery';
 import { duckAmbience } from './sound';
+import { API_BASE } from '../services/api';
 
 export type Speaker = 'aria' | SuspectId;
 
@@ -95,7 +96,7 @@ function split(text: string) {
 function kokoroAudio(text: string): Promise<string | null> {
   const hit = ttsCache.get(text);
   if (hit) return hit;
-  const p = fetch('/api/tts', {
+  const p = fetch(`${API_BASE}/api/tts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ text }),

@@ -37,6 +37,7 @@ interface GameState {
   rainOn: boolean;
   aiOnline: boolean;
   aiModel: string;
+  kokoroOnline: boolean;
   accused: SuspectId | null;
   playerPos: [number, number, number];
   playerYaw: number;
@@ -101,6 +102,7 @@ export const useGame = create<GameState>((set, get) => ({
   rainOn: loadPref('detective.rain'),
   aiOnline: false,
   aiModel: '',
+  kokoroOnline: false,
   accused: null,
   playerPos: [5, 0, 8.5],
   playerYaw: 0,

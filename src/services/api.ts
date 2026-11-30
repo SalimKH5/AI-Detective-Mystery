@@ -1,13 +1,13 @@
 import { SUSPECTS, type ClueId, type Emotion, type SuspectId } from '../data/mystery';
 import type { ChatMessage } from '../game/store';
 
-export async function checkAi(): Promise<{ online: boolean; model: string }> {
+export async function checkAi(): Promise<{ online: boolean; model: string; kokoro: boolean }> {
   try {
-    const r = await fetch('/api/health', { signal: AbortSignal.timeout(2500) });
+    const r = await fetch('/api/health', { signal: AbortSignal.timeout(3000) });
     const data = await r.json();
-    return { online: !!data.ollama, model: data.model || '' };
+    return { online: !!data.ollama, model: data.model || '', kokoro: !!data.kokoro };
   } catch {
-    return { online: false, model: '' }; // static deploy / no backend → scripted mode
+    return { online: false, model: '', kokoro: false }; // static deploy / no backend → scripted mode
   }
 }
 

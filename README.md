@@ -44,6 +44,22 @@ cp .env.example .env         # optional, to change the URL/model
 
 API (dev server): `GET /api/health`, `POST /api/game/start`, `POST /api/dialogue`.
 
+## ARIA voice-over (optional Kokoro TTS)
+
+ARIA, the detective's AI assistant, speaks the briefing, clue analyses, contradictions, objectives and the verdict. Press **H** for a hint. Every line is also shown as a subtitle.
+
+- **With [Kokoro](https://github.com/remsky/Kokoro-FastAPI) running locally**, ARIA uses Kokoro's French voice `ff_siwis`:
+  ```bash
+  docker run -d --name kokoro-tts --gpus all -p 8880:8880 --restart unless-stopped ghcr.io/remsky/kokoro-fastapi-gpu:latest
+  # the GPU image needs an NVIDIA driver supporting CUDA 12.6+ (driver 560 or newer)
+  # without a GPU: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+  ```
+- **Without Kokoro**, and on Vercel, ARIA uses the browser's built-in speech synthesis.
+- Suspects always use distinct browser voices.
+- Settings: `KOKORO_URL` (default `http://localhost:8880`), `KOKORO_VOICE` (default `ff_siwis`), `KOKORO_SPEED`.
+- The game re-checks for Kokoro every 20 seconds, so you can start it while playing.
+- Buttons on the title screen and in the pause menu toggle the sound, ARIA's voice, and the rain separately.
+
 ## Controls
 
 | Key | Action |
@@ -52,6 +68,7 @@ API (dev server): `GET /api/health`, `POST /api/game/start`, `POST /api/dialogue
 | WASD / arrows | Move (Shift to run) |
 | Mouse | Look around |
 | E or left click | Examine / question the suspect you're looking at |
+| H | Ask ARIA for a hint |
 | I or Tab | Case file (evidence, suspects, accusation) |
 | Esc | Release the mouse / pause |
 

@@ -3,7 +3,7 @@ import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { validateMystery } from './data/mystery';
 import { setRainEnabled, setSoundEnabled } from './audio/sound';
-import { setVoiceEnabled } from './audio/voice';
+import { setKokoroAvailable, setVoiceEnabled } from './audio/voice';
 import { useNarrator, VoiceSubtitles } from './components/Narrator';
 import { checkAi } from './services/api';
 import { Mansion } from './game/Mansion';
@@ -49,7 +49,15 @@ export default function App() {
     const errors = validateMystery();
     if (errors.length) console.error('[mystery] validation failed', errors);
     setSoundEnabled(soundOn);
-    checkAi().then(({ online, model }) => useGame.getState().set({ aiOnline: online, aiModel: model }));
+    const refresh = () =>
+      checkAi().then(({ online, model, kokoro }) => {
+        setKokoroAvailable(kokoro);
+        useGame.getState().set({ aiOnline: online, aiModel: model, kokoroOnline: kokoro });
+      });
+    refresh();
+    // Services (Ollama, Kokoro) may start after the page: re-check periodically.
+    const timer = setInterval(refresh, 20000);
+    return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

@@ -18,13 +18,25 @@ function apiPlugin(): Plugin {
         if (!req.url?.startsWith('/api/')) return next();
         const { health, dialogue } = await import('./server/dialogue');
         const { validateMystery, CASE } = await import('./src/data/mystery');
+        const { kokoroHealth, kokoroSpeech } = await import('./server/tts');
         res.setHeader('Content-Type', 'application/json');
         try {
           if (req.url === '/api/health' && req.method === 'GET') {
-            res.end(JSON.stringify(await health()));
+            const [h, kokoro] = await Promise.all([health(), kokoroHealth()]);
+            res.end(JSON.stringify({ ...h, kokoro }));
           } else if (req.url === '/api/game/start' && req.method === 'POST') {
             const errors = validateMystery();
             res.end(JSON.stringify({ caseId: CASE.id, valid: errors.length === 0, errors }));
+          } else if (req.url === '/api/tts' && req.method === 'POST') {
+            const { text } = JSON.parse((await readBody(req)) || '{}');
+            const mp3 = await kokoroSpeech(text);
+            if (!mp3) {
+              res.statusCode = 503;
+              res.end(JSON.stringify({ error: 'kokoro-unavailable' }));
+            } else {
+              res.setHeader('Content-Type', 'audio/mpeg');
+              res.end(mp3);
+            }
           } else if (req.url === '/api/dialogue' && req.method === 'POST') {
             const body = JSON.parse((await readBody(req)) || '{}');
             res.end(JSON.stringify(await dialogue(body)));

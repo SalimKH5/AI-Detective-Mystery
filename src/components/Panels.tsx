@@ -379,6 +379,7 @@ export function TitleScreen() {
   const set = useGame((s) => s.set);
   const aiOnline = useGame((s) => s.aiOnline);
   const aiModel = useGame((s) => s.aiModel);
+  const kokoroOnline = useGame((s) => s.kokoroOnline);
   return (
     <div className="overlay title-overlay">
       <div className="title-wrap">
@@ -406,6 +407,7 @@ export function TitleScreen() {
         </div>
         <div className="title-meta">
           <span className={`ai-badge ${aiOnline ? 'on' : ''}`}>{aiOnline ? `● IA locale : ${aiModel}` : '○ Dialogues scriptés (IA locale non détectée)'}</span>
+          <span className={`ai-badge ${kokoroOnline ? 'on' : ''}`}>{kokoroOnline ? '● Voix ARIA : Kokoro TTS' : '○ Voix ARIA : navigateur'}</span>
           <span className="muted">≈ 5 minutes · clavier + souris</span>
         </div>
       </div>

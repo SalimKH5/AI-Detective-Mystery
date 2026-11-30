@@ -6,6 +6,8 @@ import { sfx } from '../audio/sound';
 import { askAria } from '../components/Narrator';
 import { controlsApi, interactTargets, occluders, player, touchInput } from './registry';
 import { useGame } from './store';
+import { endCinematic, updateCinematicCamera } from './cinematic';
+import { cine, focus } from './registry';
 import { COLLIDERS, DYNAMIC_COLLIDERS, interactablesFor } from './world';
 import { activeCase } from './store';
 
@@ -26,11 +28,14 @@ function collides(x: number, z: number) {
 /** Triggers the action for whatever the player is looking at. */
 export function interact() {
   const s = useGame.getState();
-  if (!s.targetId || s.panel || s.phase !== 'playing') return;
+  if (cine.active || !s.targetId || s.panel || s.phase !== 'playing') return;
   const it = interactablesFor(activeCase())[s.targetId];
   if (!it) return;
   if (it.type === 'clue' && it.clueId) {
-    if (s.collect(it.clueId)) sfx.discover();
+    if (s.collect(it.clueId)) {
+      sfx.discover();
+      sfx.pickup();
+    }
     else {
       sfx.interact();
       s.toast({ kind: 'info', title: it.title, text: 'Déjà dans vos preuves. Consultez-les avec [I].', icon: '🔎' });
@@ -54,6 +59,9 @@ export function Player() {
 
   useEffect(() => {
     if (import.meta.env.DEV) Object.assign(window, { __cam: camera, __interact: interact });
+    // A new run: cancel any cinematic left over from a previous one.
+    if (cine.active) endCinematic(true);
+    cine.doorStart = -1;
     camera.position.set(5, EYE, 8.5);
     camera.rotation.set(0, 0, 0);
     player.x = 5;
@@ -89,6 +97,10 @@ export function Player() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
       const s = useGame.getState();
       if (s.phase !== 'playing') return;
+      if (cine.active) {
+        if (e.code !== 'Escape') endCinematic(true);
+        return;
+      }
       if (e.code === 'Tab' || e.code === 'KeyI') {
         e.preventDefault();
         if (s.panel === 'inventory') {
@@ -120,6 +132,10 @@ export function Player() {
     };
     const onMouse = (e: MouseEvent) => {
       const s = useGame.getState();
+      if (cine.active && s.phase === 'playing' && !(e.target as HTMLElement)?.closest?.('button')) {
+        endCinematic(true);
+        return;
+      }
       if (e.button === 0 && !s.touch && s.locked && !s.panel && s.phase === 'playing') interact();
     };
     const onCanvasClick = () => {
@@ -148,10 +164,20 @@ export function Player() {
   const right = useRef(new THREE.Vector3());
   const center = useRef(new THREE.Vector2(0, 0));
   const euler = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
+  const lookM = useRef(new THREE.Matrix4());
+  const focusV = useRef(new THREE.Vector3());
+  const focusQ = useRef(new THREE.Quaternion());
+  const yawQ = useRef(new THREE.Quaternion());
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
     const s = useGame.getState();
+    if (updateCinematicCamera(camera)) {
+      player.x = camera.position.x;
+      player.z = camera.position.z;
+      s.setTarget(null);
+      return;
+    }
     const k = keys.current;
     let moving = false;
     if (s.locked && !s.panel && s.phase === 'playing') {
@@ -184,6 +210,15 @@ export function Player() {
       }
     }
     const prevStep = Math.floor(bob.current / Math.PI);
+    // Interrogation: smoothly turn the camera so the suspect sits on the left of the screen
+    // (the dialogue panel is docked on the right on large screens).
+    if (s.panel === 'dialogue' && focus.active) {
+      lookM.current.lookAt(camera.position, focusV.current.set(focus.x, focus.y, focus.z), camera.up);
+      focusQ.current.setFromRotationMatrix(lookM.current);
+      const wide = window.innerWidth > 1000;
+      if (wide) focusQ.current.multiply(yawQ.current.setFromAxisAngle(camera.up, -0.32));
+      camera.quaternion.slerp(focusQ.current, Math.min(1, dt * 3.5));
+    }
     bob.current = moving ? bob.current + dt * 9 : bob.current * 0.9;
     if (moving && Math.floor(bob.current / Math.PI) !== prevStep) sfx.step();
     camera.position.y = EYE + (moving ? Math.sin(bob.current) * 0.035 : 0);

@@ -150,6 +150,38 @@ export const sfx = {
   open: () => whoosh(0.35, 400, 2200, 0.1),
   close: () => whoosh(0.3, 2000, 300, 0.08),
   denied: () => tone(160, 0.18, 'square', 0.06),
+  /** Old wooden door creaking open. */
+  creak: () => {
+    if (!ctx || !master) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(95, t);
+    o.frequency.linearRampToValueAtTime(140, t + 0.5);
+    o.frequency.linearRampToValueAtTime(70, t + 1.3);
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 700;
+    f.Q.value = 6;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.18, t + 0.15);
+    g.gain.setValueAtTime(0.14, t + 0.9);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.4);
+    o.connect(f).connect(g).connect(master);
+    o.start(t);
+    o.stop(t + 1.5);
+  },
+  /** Soft chime when entering a new room. */
+  room: () => {
+    tone(587, 0.6, 'sine', 0.05);
+    tone(880, 0.8, 'sine', 0.035, 0.08);
+  },
+  /** Whoosh + sparkle for an evidence pickup. */
+  pickup: () => {
+    whoosh(0.5, 300, 3000, 0.08);
+    tone(1318, 0.4, 'sine', 0.05, 0.25);
+  },
   step: () => {
     // Soft footstep on wood: short low-passed noise thump.
     if (!ctx || !master) return;

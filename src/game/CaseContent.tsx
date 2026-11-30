@@ -10,6 +10,7 @@ import { B } from './Mansion';
 import { useGame } from './store';
 import { clockFaceTexture, outlineTexture, paintingTexture, paperTexture, screenTexture } from './textures';
 import { DYNAMIC_COLLIDERS, SLOTS, SPOTS } from './world';
+import { pickups } from './registry';
 
 export function CaseContent() {
   const caseId = useGame((s) => s.caseId);
@@ -26,7 +27,9 @@ export function CaseContent() {
   return (
     <>
       {c.clues.map((clue) => (
-        <ClueProp key={clue.id} caseId={c.id} clue={clue} />
+        <PickupAnim key={clue.id} clue={clue}>
+          <ClueProp caseId={c.id} clue={clue} />
+        </PickupAnim>
       ))}
       {c.suspects.map((s) => (
         <Character key={s.id} suspect={s} position={[SLOTS[s.slot][0], 0, SLOTS[s.slot][1]]} />
@@ -34,6 +37,57 @@ export function CaseContent() {
       <CrimeScene c={c} />
       <ClueMarkers c={c} />
     </>
+  );
+}
+
+const PICKUP_DUR = 1.6;
+
+/**
+ * Evidence pickup: the prop lifts toward the detective, spins and flares with light,
+ * then settles back in place (wall items only pulse). Pivot = the clue's spot.
+ */
+function PickupAnim({ clue, children }: { clue: Clue; children: React.ReactNode }) {
+  const anim = useRef<THREE.Group>(null);
+  const light = useRef<THREE.PointLight>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const spot = SPOTS[clue.spot];
+  const [x, y, z] = spot.pos;
+  const wall = spot.surface === 'wall';
+  useFrame(() => {
+    const g = anim.current;
+    if (!g) return;
+    const at = pickups[clue.id];
+    const age = at ? (performance.now() - at) / 1000 : 99;
+    const active = age < PICKUP_DUR;
+    // up quickly, hold & spin, come back down
+    const lift = !active ? 0 : age < 0.35 ? age / 0.35 : age > 1.15 ? Math.max(0, 1 - (age - 1.15) / 0.45) : 1;
+    const e = lift * lift * (3 - 2 * lift);
+    if (wall) {
+      g.scale.setScalar(1 + 0.08 * e);
+    } else {
+      g.position.y = 0.45 * e;
+      g.rotation.y = active ? Math.min(1, age / 1.3) * Math.PI * 2 : 0;
+      g.scale.setScalar(1 + 0.35 * e);
+    }
+    if (light.current) light.current.intensity = 6 * e;
+    if (ring.current) {
+      const m = ring.current.material as THREE.MeshBasicMaterial;
+      const p = active ? Math.min(1, age / 1.0) : 1;
+      ring.current.scale.setScalar(0.3 + p * 1.6);
+      m.opacity = active ? (1 - p) * 0.8 : 0;
+    }
+  });
+  return (
+    <group position={[x, y, z]}>
+      <group ref={anim}>
+        <group position={[-x, -y, -z]}>{children}</group>
+        <pointLight ref={light} color="#ffd38a" intensity={0} distance={2.5} position={[0, 0.25, 0]} />
+      </group>
+      <mesh ref={ring} rotation={wall ? [0, spot.rotY ?? 0, 0] : [-Math.PI / 2, 0, 0]} position={wall ? [0, 0, 0] : [0, 0.03, 0]}>
+        <ringGeometry args={[0.32, 0.38, 40]} />
+        <meshBasicMaterial color="#ffd38a" transparent opacity={0} depthWrite={false} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
   );
 }
 

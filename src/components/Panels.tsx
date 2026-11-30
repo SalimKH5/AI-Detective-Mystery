@@ -4,6 +4,7 @@ import { initAudio, sfx } from '../audio/sound';
 import { speak, stopVoice } from '../audio/voice';
 import { ask } from '../services/api';
 import { controlsApi } from '../game/registry';
+import { startCinematic } from '../game/cinematic';
 import { isUnlocked, useGame } from '../game/store';
 import { ROOMS } from '../game/world';
 import { Portrait } from './Portrait';
@@ -21,10 +22,22 @@ function closePanel() {
   controlsApi.lock();
 }
 
-function PanelShell({ title, eyebrow, children, wide }: { title: string; eyebrow: string; children: React.ReactNode; wide?: boolean }) {
+function PanelShell({
+  title,
+  eyebrow,
+  children,
+  wide,
+  dock,
+}: {
+  title: string;
+  eyebrow: string;
+  children: React.ReactNode;
+  wide?: boolean;
+  dock?: boolean;
+}) {
   return (
-    <div className="overlay panel-overlay" onMouseDown={(e) => e.target === e.currentTarget && closePanel()}>
-      <div className={`glass panel ${wide ? 'panel-wide' : ''}`}>
+    <div className={`overlay panel-overlay ${dock ? 'dock' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && closePanel()}>
+      <div className={`glass panel ${wide ? 'panel-wide' : ''} ${dock ? 'panel-dock' : ''}`}>
         <header className="panel-head">
           <div>
             <div className="eyebrow">{eyebrow}</div>
@@ -166,7 +179,7 @@ export function DialoguePanel() {
   };
 
   return (
-    <PanelShell title={s.name} eyebrow={`Interrogatoire · ${s.role}`} wide>
+    <PanelShell title={s.name} eyebrow={`Interrogatoire · ${s.role}`} wide dock>
       <div className="dlg-layout">
         <aside className="dlg-profile">
           <div className="dlg-portrait">
@@ -513,6 +526,7 @@ export function IntroScreen() {
             initAudio();
             set({ phase: 'playing', panel: null });
             controlsApi.lock();
+            startCinematic();
           }}
         >
           Entrer dans le manoir

@@ -6,6 +6,7 @@
 import type { CaseData } from '../data/mystery';
 import { duckAmbience } from './sound';
 import { API_BASE } from '../services/api';
+import { speech } from '../game/registry';
 
 export type Speaker = string; // 'aria' or a suspect id
 
@@ -75,6 +76,8 @@ function pickVoice(speaker: Speaker): SpeechSynthesisVoice | undefined {
 }
 
 function emit() {
+  speech.speaker = current?.speaker ?? '';
+  speech.since = performance.now();
   listeners.forEach((l) => l(current));
 }
 

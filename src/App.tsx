@@ -12,6 +12,7 @@ import { useGame } from './game/store';
 import { HUD } from './components/HUD';
 import { AccusePanel, CaseSelect, DialoguePanel, EndingScreen, IntroScreen, InventoryPanel, TitleScreen } from './components/Panels';
 import { TouchControls } from './components/TouchControls';
+import { CinematicOverlay } from './components/CinematicOverlay';
 
 if (import.meta.env.DEV) (window as unknown as { __game: typeof useGame }).__game = useGame;
 
@@ -87,6 +88,7 @@ export default function App() {
       </SceneBoundary>
       <div className="vignette" />
       <HUD />
+      <CinematicOverlay />
       {touch && <TouchControls />}
       <div className="portrait-warning">↻ Tournez votre téléphone pour plus de confort</div>
       <VoiceSubtitles />

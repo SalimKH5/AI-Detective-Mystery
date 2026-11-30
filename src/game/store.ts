@@ -11,6 +11,8 @@ import {
   type Emotion,
   type SuspectId,
 } from '../data/mystery';
+import { focus, pickups, reactions } from './registry';
+import { SLOTS } from './world';
 
 export type Phase = 'title' | 'cases' | 'intro' | 'playing' | 'ended';
 export type Panel = null | 'inventory' | 'dialogue' | 'accuse';
@@ -55,6 +57,7 @@ interface GameState {
   accused: SuspectId | null;
   flash: number; // lightning timestamp for UI flash
   touch: boolean; // touch device → on-screen controls
+  cinematic: boolean; // entrance cinematic playing
 
   set: (p: Partial<GameState>) => void;
   setTarget: (id: string | null) => void;
@@ -139,6 +142,7 @@ export const useGame = create<GameState>((set, get) => ({
   kokoroOnline: false,
   flash: 0,
   touch: isTouch(),
+  cinematic: false,
   ...freshRun(),
 
   set: (p) => set(p),
@@ -148,6 +152,7 @@ export const useGame = create<GameState>((set, get) => ({
   collect: (id) => {
     if (get().discovered.includes(id)) return false;
     set({ discovered: [...get().discovered, id] });
+    pickups[id] = performance.now();
     const c = clueOf(activeCase(), id);
     get().toast({ kind: 'clue', title: `Preuve : ${c.name}`, text: c.description, icon: c.icon });
     return true;
@@ -161,9 +166,13 @@ export const useGame = create<GameState>((set, get) => ({
   openDialogue: (id) => {
     const chats = { ...get().chats };
     if (!chats[id]?.length) {
-      const s = suspectOf(activeCase(), id);
-      chats[id] = [{ role: 'suspect', text: s.greeting, emotion: s.topics[0].emotion, source: 'script' }];
+      const s0 = suspectOf(activeCase(), id);
+      chats[id] = [{ role: 'suspect', text: s0.greeting, emotion: s0.topics[0].emotion, source: 'script' }];
     }
+    // Camera turns toward the suspect while the interrogation is open.
+    const s = suspectOf(activeCase(), id);
+    const [fx, fz] = SLOTS[s.slot];
+    Object.assign(focus, { active: true, x: fx, y: 1.55 * (s.look.height ?? 1), z: fz });
     set({ panel: 'dialogue', activeSuspect: id, chats });
   },
   addMessage: (id, m) => set({ chats: { ...get().chats, [id]: [...(get().chats[id] || []), m] } }),
@@ -175,10 +184,12 @@ export const useGame = create<GameState>((set, get) => ({
     const s = suspectOf(activeCase(), id);
     const topic = s.topics.find((t) => t.id === topicId);
     if (topic?.contradiction) {
+      reactions[id] = { kind: 'flinch', at: performance.now() };
       set({ contradictions: [...get().contradictions, `${id}.${topicId}`] });
       get().toast({ kind: 'contradiction', title: 'Contradiction relevée !', text: `${s.name} se contredit face aux preuves.`, icon: '⚠️' });
     }
     if (topic?.clears && !get().cleared.includes(id)) {
+      reactions[id] = { kind: 'nod', at: performance.now() };
       set({ cleared: [...get().cleared, id] });
       get().toast({ kind: 'clear', title: 'Piste affaiblie', text: `Les preuves confirment la version de ${s.name}.`, icon: '✔️' });
     }

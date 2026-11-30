@@ -24,7 +24,8 @@ export function TouchControls() {
   const stickId = useRef<number | null>(null);
   const look = useRef<{ id: number; x: number; y: number } | null>(null);
 
-  if (phase !== 'playing' || panel || !locked) return null;
+  const cinematic = useGame((s) => s.cinematic);
+  if (phase !== 'playing' || panel || !locked || cinematic) return null;
   const target = targetId ? interactablesFor(getCase(caseId))[targetId] : null;
 
   const onDown = (e: React.PointerEvent) => {

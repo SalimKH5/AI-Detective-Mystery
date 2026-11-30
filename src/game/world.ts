@@ -36,7 +36,7 @@ export function roomAt(x: number, z: number): RoomId | null {
 // Walls: axis = 'x' runs along x at fixed z; 'z' runs along z at fixed x. Doors are gap centers.
 const WALL_DEFS: { axis: 'x' | 'z'; at: number; from: number; to: number; doors: number[]; exterior: boolean }[] = [
   { axis: 'x', at: -10, from: -10, to: 10, doors: [], exterior: true },
-  { axis: 'x', at: 10, from: -10, to: 10, doors: [], exterior: true },
+  { axis: 'x', at: 10, from: -10, to: 10, doors: [5], exterior: true }, // front door (opened in the entrance cinematic)
   { axis: 'z', at: -10, from: -10, to: 10, doors: [], exterior: true },
   { axis: 'z', at: 10, from: -10, to: 10, doors: [], exterior: true },
   { axis: 'x', at: 0, from: -10, to: 10, doors: [-5, 5], exterior: false },
@@ -78,6 +78,9 @@ for (const w of WALL_DEFS) {
     }
   }
 }
+
+// The front door stays shut during play: block its doorway.
+COLLIDERS.push({ minX: 5 - DOOR_W / 2, maxX: 5 + DOOR_W / 2, minZ: 10 - WALL_T / 2, maxZ: 10 + 0.5 });
 
 /** Per-case colliders (suspects), replaced when the case changes. */
 export const DYNAMIC_COLLIDERS: Box[] = [];

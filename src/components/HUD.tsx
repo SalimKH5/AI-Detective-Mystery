@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getCase } from '../data/mystery';
 import { sfx } from '../audio/sound';
 import { getObjective } from '../game/objectives';
@@ -211,6 +211,62 @@ function PauseOverlay() {
   );
 }
 
+const ROOM_SUB: Record<string, string> = {
+  hall: 'Rez-de-chaussée · Entrée principale',
+  living: 'Aile ouest · Pièce de réception',
+  office: 'Aile nord-ouest · Bureau privé',
+  security: 'Aile nord-est · Accès restreint',
+};
+
+/** Room name slides in when the player walks into a new room. */
+function RoomBanner() {
+  const [room, setRoom] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    let last: string | null = null;
+    let n = 0;
+    const timer = setInterval(() => {
+      const r = roomAt(player.x, player.z);
+      if (r && r !== last) {
+        last = r;
+        n++;
+        setRoom({ id: r, n });
+        sfx.room();
+      }
+    }, 200);
+    return () => clearInterval(timer);
+  }, []);
+  if (!room) return null;
+  const r = ROOMS.find((x) => x.id === room.id)!;
+  return (
+    <div className="room-banner" key={room.n}>
+      <div className="rb-line" />
+      <div className="rb-name">{r.name}</div>
+      <div className="rb-sub">{ROOM_SUB[r.id]}</div>
+      <div className="rb-line" />
+    </div>
+  );
+}
+
+/** Evidence card that pops in the middle of the screen and flies into the evidence counter. */
+function PickupFlyer() {
+  const discovered = useGame((s) => s.discovered);
+  const caseId = useGame((s) => s.caseId);
+  const last = discovered[discovered.length - 1];
+  if (!last) return null;
+  const clue = getCase(caseId).clues.find((x) => x.id === last);
+  if (!clue) return null;
+  return (
+    <div className="flyer" key={last}>
+      <div className="flyer-card">
+        <div className="flyer-glow" />
+        <div className="flyer-icon">{clue.icon}</div>
+        <div className="flyer-label">Nouvelle preuve</div>
+        <div className="flyer-name">{clue.name}</div>
+      </div>
+    </div>
+  );
+}
+
 function Flash() {
   const flash = useGame((s) => s.flash);
   return flash ? <div className="flash" key={flash} /> : null;
@@ -219,10 +275,13 @@ function Flash() {
 export function HUD() {
   const phase = useGame((s) => s.phase);
   const locked = useGame((s) => s.locked);
-  if (phase !== 'playing') return null;
+  const cinematic = useGame((s) => s.cinematic);
+  if (phase !== 'playing' || cinematic) return null;
   return (
     <>
       <Flash />
+      <RoomBanner />
+      <PickupFlyer />
       <div className="hud-top">
         <Objective />
         <div className="hud-right">

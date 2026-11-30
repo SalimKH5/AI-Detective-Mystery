@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { sfx } from '../audio/sound';
 import { CaseContent } from './CaseContent';
+import { FrontDoor, Porch } from './Entrance';
 import { Interactable } from './Interactable';
 import { lightning, occluders } from './registry';
 import { useGame } from './store';
@@ -237,10 +238,8 @@ export function Mansion() {
         <planeGeometry args={[2.2, 7]} />
         <meshStandardMaterial color="#5a1e24" roughness={1} />
       </mesh>
-      <Interactable id="door:front" position={[5, 0, 9.85]}>
-        <B p={[0, 1.3, 0]} s={[1.7, 2.6, 0.12]} c="#3b2416" r={0.5} />
-        <B p={[0.6, 1.25, -0.08]} s={[0.08, 0.08, 0.08]} c="#C89B55" m={0.9} r={0.3} />
-      </Interactable>
+      <FrontDoor />
+      <Porch />
       <Window pos={[2.2, 1.7, 9.86]} rotY={Math.PI} w={1.1} />
       <Window pos={[7.8, 1.7, 9.86]} rotY={Math.PI} w={1.1} />
       <B p={[9.55, 0.45, 5]} s={[0.5, 0.9, 1.8]} c="#2c1e15" />

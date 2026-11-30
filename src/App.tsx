@@ -1,0 +1,81 @@
+import { Component, Suspense, useEffect, type ReactNode } from 'react';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import { validateMystery } from './data/mystery';
+import { setSoundEnabled } from './audio/sound';
+import { checkAi } from './services/api';
+import { Mansion } from './game/Mansion';
+import { Player } from './game/Player';
+import { useGame } from './game/store';
+import { HUD } from './components/HUD';
+import { AccusePanel, DialoguePanel, EndingScreen, IntroScreen, InventoryPanel, TitleScreen } from './components/Panels';
+
+if (import.meta.env.DEV) (window as unknown as { __game: typeof useGame }).__game = useGame;
+
+class SceneBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (this.state.failed)
+      return (
+        <div className="overlay">
+          <div className="glass pause-card">
+            <h2>La 3D n’a pas pu démarrer</h2>
+            <p className="muted">Votre navigateur ne prend peut-être pas en charge WebGL. Essayez Chrome, Edge ou Firefox récents, puis rechargez la page.</p>
+            <button className="btn btn-primary" onClick={() => location.reload()}>Recharger</button>
+          </div>
+        </div>
+      );
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  const phase = useGame((s) => s.phase);
+  const panel = useGame((s) => s.panel);
+  const runId = useGame((s) => s.runId);
+  const soundOn = useGame((s) => s.soundOn);
+
+  useEffect(() => {
+    const errors = validateMystery();
+    if (errors.length) console.error('[mystery] validation failed', errors);
+    setSoundEnabled(soundOn);
+    checkAi().then(({ online, model }) => useGame.getState().set({ aiOnline: online, aiModel: model }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className={`app phase-${phase}`}>
+      <SceneBoundary>
+        <Canvas
+          className="scene"
+          dpr={[1, 1.75]}
+          camera={{ fov: 70, near: 0.05, far: 60, position: [5, 1.65, 8.5] }}
+          gl={{ antialias: true, powerPreference: 'high-performance' }}
+          onCreated={({ gl }) => {
+            gl.toneMapping = THREE.ACESFilmicToneMapping;
+            gl.toneMappingExposure = 1.6;
+          }}
+        >
+          <color attach="background" args={['#0a0b0e']} />
+          <Suspense fallback={null}>
+            <group key={'scene-' + runId}>
+              <Mansion />
+            </group>
+            <Player key={'player-' + runId} />
+          </Suspense>
+        </Canvas>
+      </SceneBoundary>
+      <div className="vignette" />
+      <HUD />
+      {phase === 'playing' && panel === 'inventory' && <InventoryPanel />}
+      {phase === 'playing' && panel === 'dialogue' && <DialoguePanel />}
+      {phase === 'playing' && panel === 'accuse' && <AccusePanel />}
+      {phase === 'title' && <TitleScreen />}
+      {phase === 'intro' && <IntroScreen />}
+      {phase === 'ended' && <EndingScreen />}
+    </div>
+  );
+}

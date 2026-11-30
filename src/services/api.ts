@@ -1,0 +1,58 @@
+import { SUSPECTS, type ClueId, type Emotion, type SuspectId } from '../data/mystery';
+import type { ChatMessage } from '../game/store';
+
+export async function checkAi(): Promise<{ online: boolean; model: string }> {
+  try {
+    const r = await fetch('/api/health', { signal: AbortSignal.timeout(2500) });
+    const data = await r.json();
+    return { online: !!data.ollama, model: data.model || '' };
+  } catch {
+    return { online: false, model: '' }; // static deploy / no backend → scripted mode
+  }
+}
+
+export interface Reply {
+  dialogue: string;
+  emotion: Emotion;
+  source: 'ai' | 'script';
+}
+
+/** Asks a suspect. Always resolves: falls back to the scripted line if the AI fails. */
+export async function ask(
+  suspectId: SuspectId,
+  opts: { topicId?: string; question?: string },
+  discovered: ClueId[],
+  history: ChatMessage[],
+  aiOnline: boolean,
+): Promise<Reply> {
+  const suspect = SUSPECTS[suspectId];
+  const topic = opts.topicId ? suspect.topics.find((t) => t.id === opts.topicId) : undefined;
+  const scripted: Reply = topic
+    ? { dialogue: topic.answer, emotion: topic.emotion, source: 'script' }
+    : { dialogue: suspect.deflect, emotion: 'froid', source: 'script' };
+  if (!aiOnline) {
+    await new Promise((r) => setTimeout(r, 350)); // small "thinking" beat
+    return scripted;
+  }
+  try {
+    const r = await fetch('/api/dialogue', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        caseId: 'last-night',
+        suspectId,
+        topicId: opts.topicId,
+        question: opts.question,
+        discoveredClues: discovered,
+        conversationHistory: history.slice(-6).map((m) => ({ role: m.role, text: m.text })),
+      }),
+    });
+    if (!r.ok) return scripted;
+    const d = await r.json();
+    if (typeof d.dialogue !== 'string' || !d.dialogue) return scripted;
+    return { dialogue: d.dialogue, emotion: d.emotion || scripted.emotion, source: d.source === 'ai' ? 'ai' : 'script' };
+  } catch {
+    return scripted;
+  }
+}

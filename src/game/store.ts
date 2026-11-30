@@ -33,6 +33,8 @@ interface GameState {
   activeSuspect: SuspectId | null;
   toasts: Toast[];
   soundOn: boolean;
+  voiceOn: boolean;
+  rainOn: boolean;
   aiOnline: boolean;
   aiModel: string;
   accused: SuspectId | null;
@@ -54,6 +56,22 @@ interface GameState {
 
 const emptyAsked = (): Record<SuspectId, string[]> => ({ victoria: [], thomas: [], eleanor: [] });
 const emptyChats = (): Record<SuspectId, ChatMessage[]> => ({ victoria: [], thomas: [], eleanor: [] });
+
+function loadPref(key: string) {
+  try {
+    return localStorage.getItem(key) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function loadVoice() {
+  try {
+    return localStorage.getItem('detective.voice') !== 'off';
+  } catch {
+    return true;
+  }
+}
 
 function loadSound() {
   try {
@@ -79,6 +97,8 @@ export const useGame = create<GameState>((set, get) => ({
   activeSuspect: null,
   toasts: [],
   soundOn: loadSound(),
+  voiceOn: loadVoice(),
+  rainOn: loadPref('detective.rain'),
   aiOnline: false,
   aiModel: '',
   accused: null,

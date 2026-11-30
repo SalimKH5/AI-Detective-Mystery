@@ -2,7 +2,9 @@ import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
 import { validateMystery } from './data/mystery';
-import { setSoundEnabled } from './audio/sound';
+import { setRainEnabled, setSoundEnabled } from './audio/sound';
+import { setVoiceEnabled } from './audio/voice';
+import { useNarrator, VoiceSubtitles } from './components/Narrator';
 import { checkAi } from './services/api';
 import { Mansion } from './game/Mansion';
 import { Player } from './game/Player';
@@ -37,6 +39,11 @@ export default function App() {
   const panel = useGame((s) => s.panel);
   const runId = useGame((s) => s.runId);
   const soundOn = useGame((s) => s.soundOn);
+  const voiceOn = useGame((s) => s.voiceOn);
+  const rainOn = useGame((s) => s.rainOn);
+  useNarrator();
+  useEffect(() => setRainEnabled(rainOn), [rainOn]);
+  useEffect(() => setVoiceEnabled(soundOn && voiceOn), [soundOn, voiceOn]);
 
   useEffect(() => {
     const errors = validateMystery();
@@ -70,6 +77,7 @@ export default function App() {
       </SceneBoundary>
       <div className="vignette" />
       <HUD />
+      <VoiceSubtitles />
       {phase === 'playing' && panel === 'inventory' && <InventoryPanel />}
       {phase === 'playing' && panel === 'dialogue' && <DialoguePanel />}
       {phase === 'playing' && panel === 'accuse' && <AccusePanel />}

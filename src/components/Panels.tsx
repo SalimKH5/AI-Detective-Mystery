@@ -13,17 +13,20 @@ import {
   type SuspectId,
 } from '../data/mystery';
 import { initAudio, sfx } from '../audio/sound';
+import { speak, stopVoice } from '../audio/voice';
 import { ask } from '../services/api';
 import { controlsApi } from '../game/registry';
 import { useGame } from '../game/store';
 import { ROOMS } from '../game/world';
 import { Portrait } from './Portrait';
-import { SoundToggle } from './SoundToggle';
+import { RainToggle, SoundToggle, VoiceToggle } from './SoundToggle';
 
 const roomName = (id: string) => ROOMS.find((r) => r.id === id)?.name ?? id;
 
 function closePanel() {
   sfx.close();
+  const st = useGame.getState();
+  if (st.panel === 'dialogue' && st.activeSuspect) stopVoice(st.activeSuspect);
   useGame.getState().set({ panel: null });
   controlsApi.lock();
 }
@@ -143,6 +146,12 @@ export function DialoguePanel() {
   const s = SUSPECTS[id];
   const last = [...chat].reverse().find((m) => m.role === 'suspect');
 
+  // Suspect greets the detective out loud when the interrogation opens.
+  useEffect(() => {
+    const first = useGame.getState().chats[id];
+    if (first.length === 1) speak(id, first[0].text, true);
+  }, [id]);
+
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: 'smooth' });
   }, [chat.length, pending]);
@@ -155,6 +164,7 @@ export function DialoguePanel() {
     sfx.interact();
     const reply = await ask(id, opts, st.discovered, st.chats[id], st.aiOnline);
     useGame.getState().addMessage(id, { role: 'suspect', text: reply.dialogue, emotion: reply.emotion, source: reply.source });
+    speak(id, reply.dialogue, true);
     if (opts.topicId) {
       const topic = s.topics.find((t) => t.id === opts.topicId);
       useGame.getState().markAsked(id, opts.topicId);
@@ -391,6 +401,8 @@ export function TitleScreen() {
             Commencer l’enquête
           </button>
           <SoundToggle />
+          <VoiceToggle />
+          <RainToggle />
         </div>
         <div className="title-meta">
           <span className={`ai-badge ${aiOnline ? 'on' : ''}`}>{aiOnline ? `● IA locale : ${aiModel}` : '○ Dialogues scriptés (IA locale non détectée)'}</span>
@@ -419,6 +431,7 @@ export function IntroScreen() {
           <div><kbd>Souris</kbd><span>Regarder</span></div>
           <div><kbd>E</kbd><span>Examiner / parler</span></div>
           <div><kbd>I</kbd><span>Dossier &amp; accusation</span></div>
+          <div><kbd>H</kbd><span>Aide d’ARIA</span></div>
           <div><kbd>Échap</kbd><span>Pause</span></div>
         </div>
         <button

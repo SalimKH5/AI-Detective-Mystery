@@ -5,7 +5,8 @@ import { getObjective } from '../game/objectives';
 import { controlsApi, player } from '../game/registry';
 import { useGame } from '../game/store';
 import { INTERACTABLES, ROOMS, roomAt } from '../game/world';
-import { SoundToggle } from './SoundToggle';
+import { RainToggle, SoundToggle, VoiceToggle } from './SoundToggle';
+import { askAria } from './Narrator';
 
 const TYPE_LABEL = { clue: 'Indice', suspect: 'Suspect', door: 'Porte', object: 'Objet' } as const;
 
@@ -184,6 +185,11 @@ function PauseOverlay() {
             ⚖️ Accuser
           </button>
           <SoundToggle className="btn" />
+          <VoiceToggle className="btn" />
+          <RainToggle className="btn" />
+          <button className="btn" onClick={askAria}>
+            🤖 Demander à ARIA
+          </button>
           <button className="btn" onClick={() => s.replay()}>
             ↺ Recommencer
           </button>
@@ -194,6 +200,7 @@ function PauseOverlay() {
           <span><kbd>E</kbd> interagir</span>
           <span><kbd>I</kbd> dossier</span>
           <span><kbd>Maj</kbd> courir</span>
+          <span><kbd>H</kbd> aide d’ARIA</span>
           <span><kbd>Échap</kbd> pause</span>
         </div>
       </div>
@@ -224,7 +231,7 @@ export function HUD() {
       <InteractionTooltip />
       <Toasts />
       <div className="hud-bottom-left">
-        <kbd>I</kbd> Dossier · <kbd>Échap</kbd> Pause · <kbd>Maj</kbd> Courir
+        <kbd>I</kbd> Dossier · <kbd>H</kbd> ARIA · <kbd>Échap</kbd> Pause · <kbd>Maj</kbd> Courir
       </div>
       <PauseOverlay />
     </>

@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { sfx } from '../audio/sound';
+import { askAria } from '../components/Narrator';
 import { controlsApi, interactTargets, occluders, player } from './registry';
 import { useGame } from './store';
 import { COLLIDERS, INTERACTABLES } from './world';
@@ -89,6 +90,10 @@ export function Player() {
           sfx.open();
           controlsApi.unlock();
         }
+        return;
+      }
+      if (e.code === 'KeyH' && !s.panel) {
+        askAria();
         return;
       }
       if (e.code === 'Escape' && s.panel) {

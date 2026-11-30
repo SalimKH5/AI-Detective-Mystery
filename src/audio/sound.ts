@@ -2,7 +2,11 @@
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let rainGain: GainNode | null = null;
+let rainMute: GainNode | null = null; // separate switch so the storm LFO can't leak through
+let rainOn = true;
 let enabled = true;
+// Background rain level: present but never louder than voices and effects.
+const RAIN_LEVEL = 0.16;
 
 function noiseBuffer(c: AudioContext, seconds: number) {
   const buf = c.createBuffer(1, c.sampleRate * seconds, c.sampleRate);
@@ -41,13 +45,13 @@ export function initAudio() {
     rainSrc.buffer = noiseBuffer(ctx, 4);
     rainSrc.loop = true;
     rainGain = ctx.createGain();
-    rainGain.gain.value = 0.5;
+    rainGain.gain.value = RAIN_LEVEL;
     const hiss = ctx.createBiquadFilter();
     hiss.type = 'bandpass';
     hiss.frequency.value = 2500;
     hiss.Q.value = 0.5;
     const hissGain = ctx.createGain();
-    hissGain.gain.value = 0.45;
+    hissGain.gain.value = 0.3;
     const rumble = ctx.createBiquadFilter();
     rumble.type = 'lowpass';
     rumble.frequency.value = 500;
@@ -55,14 +59,16 @@ export function initAudio() {
     rumbleGain.gain.value = 0.7;
     rainSrc.connect(hiss).connect(hissGain).connect(rainGain);
     rainSrc.connect(rumble).connect(rumbleGain).connect(rainGain);
-    rainGain.connect(master);
+    rainMute = ctx.createGain();
+    rainMute.gain.value = rainOn ? 1 : 0;
+    rainGain.connect(rainMute).connect(master);
     rainSrc.start();
 
     // Slow swell of the storm (LFO on the rain volume).
     const lfo = ctx.createOscillator();
     lfo.frequency.value = 0.08;
     const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 0.15;
+    lfoGain.gain.value = 0.04;
     lfo.connect(lfoGain).connect(rainGain.gain);
     lfo.start();
 
@@ -79,6 +85,17 @@ export function initAudio() {
   } catch {
     ctx = null; // audio is optional
   }
+}
+
+/** Lower the rain while a voice is speaking (radio-style ducking). */
+export function duckAmbience(on: boolean) {
+  if (rainGain && ctx) rainGain.gain.setTargetAtTime(on ? RAIN_LEVEL * 0.35 : RAIN_LEVEL, ctx.currentTime, 0.25);
+}
+
+/** Mute / unmute only the rain ambience (voices and effects keep playing). */
+export function setRainEnabled(on: boolean) {
+  rainOn = on;
+  if (rainMute && ctx) rainMute.gain.setTargetAtTime(on ? 1 : 0, ctx.currentTime, 0.15);
 }
 
 export function setSoundEnabled(on: boolean) {

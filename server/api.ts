@@ -3,7 +3,7 @@
 //  - the standalone server (server/standalone.ts) exposed through Tailscale Funnel
 // Only these routes exist; Ollama and Kokoro are never exposed directly.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { CASE, validateMystery } from '../src/data/mystery';
+import { CASES, validateAllCases } from '../src/data/mystery';
 import { dialogue, health } from './dialogue';
 import { kokoroHealth, kokoroSpeech } from './tts';
 
@@ -89,8 +89,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, opts:
       const [h, kokoro] = await Promise.all([health(), kokoroHealth()]);
       res.end(JSON.stringify({ ...h, kokoro }));
     } else if (url === '/api/game/start' && req.method === 'POST') {
-      const errors = validateMystery();
-      res.end(JSON.stringify({ caseId: CASE.id, valid: errors.length === 0, errors }));
+      const errors = validateAllCases();
+      res.end(JSON.stringify({ cases: CASES.map((c) => c.id), valid: errors.length === 0, errors }));
     } else if (url === '/api/tts' && req.method === 'POST') {
       const { text } = JSON.parse((await readBody(req)) || '{}');
       const mp3 = await kokoroSpeech(text);

@@ -1,27 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  ACCUSATION_MIN_CLUES,
-  CASE,
-  CLUE_ORDER,
-  CLUES,
-  SUSPECT_ORDER,
-  SUSPECTS,
-  TIMELINE,
-  computeScore,
-  isCorrectAccusation,
-  type ClueId,
-  type SuspectId,
-} from '../data/mystery';
+import { CASES, computeScore, firstName, getCase, isCorrectAccusation, type Clue, type ClueId, type SuspectId } from '../data/mystery';
 import { initAudio, sfx } from '../audio/sound';
 import { speak, stopVoice } from '../audio/voice';
 import { ask } from '../services/api';
 import { controlsApi } from '../game/registry';
-import { useGame } from '../game/store';
+import { isUnlocked, useGame } from '../game/store';
 import { ROOMS } from '../game/world';
 import { Portrait } from './Portrait';
 import { RainToggle, SoundToggle, VoiceToggle } from './SoundToggle';
 
-const roomName = (id: string) => ROOMS.find((r) => r.id === id)?.name ?? id;
+const roomOf = (clue: Clue) => ROOMS.find((r) => r.id === clue.spot.split('-')[0])?.name ?? '';
+const useCase = () => getCase(useGame((s) => s.caseId));
+const STARS = (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n);
 
 function closePanel() {
   sfx.close();
@@ -52,17 +42,18 @@ function PanelShell({ title, eyebrow, children, wide }: { title: string; eyebrow
 
 // ---------------------------------------------------------------- Inventory
 export function InventoryPanel() {
+  const c = useCase();
   const discovered = useGame((s) => s.discovered);
   const asked = useGame((s) => s.asked);
   const cleared = useGame((s) => s.cleared);
   const contradictions = useGame((s) => s.contradictions);
   const set = useGame((s) => s.set);
   const [sel, setSel] = useState<ClueId | null>(discovered[discovered.length - 1] ?? null);
-  const clue = sel && discovered.includes(sel) ? CLUES[sel] : null;
-  const ready = discovered.length >= ACCUSATION_MIN_CLUES;
+  const clue = sel && discovered.includes(sel) ? c.clues.find((x) => x.id === sel) : null;
+  const ready = discovered.length >= c.accusationMinClues;
 
   return (
-    <PanelShell title="Dossier d’enquête" eyebrow={`Affaire Blackwood · ${discovered.length}/${CLUE_ORDER.length} preuves`} wide>
+    <PanelShell title="Dossier d’enquête" eyebrow={`${c.title} · ${discovered.length}/${c.clues.length} preuves`} wide>
       <div className="inv-layout">
         <div className="inv-feature">
           {clue ? (
@@ -71,7 +62,7 @@ export function InventoryPanel() {
               <div className="feature-name">{clue.name}</div>
               <div className="feature-meta">
                 <span className={`chip ${clue.importance === 'clé' ? 'chip-clue' : 'chip-object'}`}>{clue.importance === 'clé' ? 'Preuve clé' : 'Secondaire'}</span>
-                <span className="chip chip-room">{roomName(clue.roomId)}</span>
+                <span className="chip chip-room">{roomOf(clue)}</span>
               </div>
               <p className="doc-text">{clue.description}</p>
               <div className="feature-time">⏱ {clue.timelineRelevance}</div>
@@ -79,39 +70,37 @@ export function InventoryPanel() {
           ) : (
             <div className="feature-card empty">
               <div className="feature-icon">🗂️</div>
-              <p>Aucune preuve sélectionnée. Explorez le manoir et appuyez sur <kbd>E</kbd> devant les objets marqués d’un losange doré.</p>
+              <p>Aucune preuve sélectionnée. Explorez le manoir et examinez les objets marqués d’un losange doré.</p>
             </div>
           )}
         </div>
         <div className="inv-side">
           <div className="section-label">Preuves</div>
-          <div className="item-grid">
-            {CLUE_ORDER.map((id) => {
-              const found = discovered.includes(id);
-              const c = CLUES[id];
+          <div className="item-grid" style={{ gridTemplateColumns: `repeat(${Math.min(c.clues.length, 6)}, 1fr)` }}>
+            {c.clues.map((x) => {
+              const found = discovered.includes(x.id);
               return (
-                <button key={id} className={`item-card ${found ? '' : 'locked'} ${sel === id ? 'selected' : ''}`} disabled={!found} onClick={() => setSel(id)}>
-                  <span className="item-icon">{found ? c.icon : '?'}</span>
-                  <span className="item-name">{found ? c.name : 'Non découvert'}</span>
-                  <span className="item-meta">{roomName(c.roomId)}</span>
+                <button key={x.id} className={`item-card ${found ? '' : 'locked'} ${sel === x.id ? 'selected' : ''}`} disabled={!found} onClick={() => setSel(x.id)}>
+                  <span className="item-icon">{found ? x.icon : '?'}</span>
+                  <span className="item-name">{found ? x.name : 'Non découvert'}</span>
+                  <span className="item-meta">{roomOf(x)}</span>
                 </button>
               );
             })}
           </div>
           <div className="section-label">Suspects</div>
           <div className="suspect-strip">
-            {SUSPECT_ORDER.map((id) => {
-              const s = SUSPECTS[id];
-              const contra = contradictions.filter((c) => c.startsWith(id)).length;
+            {c.suspects.map((s) => {
+              const contra = contradictions.filter((k) => k.startsWith(s.id + '.')).length;
               return (
-                <div key={id} className="suspect-mini">
-                  <Portrait id={id} size={44} />
+                <div key={s.id} className="suspect-mini">
+                  <Portrait suspect={s} size={44} />
                   <div>
                     <div className="sm-name">{s.name}</div>
                     <div className="sm-role">{s.role}</div>
                     <div className="sm-tags">
-                      {asked[id].includes('alibi') ? <span className="tag">Alibi : {s.alibi}</span> : <span className="tag dim">Alibi non recueilli</span>}
-                      {cleared.includes(id) && <span className="tag ok">✔ Version confirmée</span>}
+                      {(asked[s.id] || []).includes('alibi') ? <span className="tag">Alibi : {s.alibi}</span> : <span className="tag dim">Alibi non recueilli</span>}
+                      {cleared.includes(s.id) && <span className="tag ok">✔ Version confirmée</span>}
                       {contra > 0 && <span className="tag warn">⚠ {contra} contradiction{contra > 1 ? 's' : ''}</span>}
                     </div>
                   </div>
@@ -122,7 +111,9 @@ export function InventoryPanel() {
         </div>
       </div>
       <footer className="panel-foot">
-        <span className="muted">{ready ? 'Vous avez assez de preuves pour accuser. Êtes-vous sûr de vous ?' : `Encore ${ACCUSATION_MIN_CLUES - discovered.length} preuve(s) pour pouvoir accuser.`}</span>
+        <span className="muted">
+          {ready ? 'Vous avez assez de preuves pour accuser. Êtes-vous sûr de vous ?' : `Encore ${c.accusationMinClues - discovered.length} preuve(s) pour pouvoir accuser.`}
+        </span>
         <button className="btn btn-primary" disabled={!ready} onClick={() => { sfx.open(); set({ panel: 'accuse' }); }}>
           ⚖️ Porter l’accusation
         </button>
@@ -135,20 +126,21 @@ export function InventoryPanel() {
 const EMO_ICON: Record<string, string> = { calme: '😐', nerveux: '😰', froid: '🧊', défensif: '🛡️', troublé: '😟', 'en colère': '😠' };
 
 export function DialoguePanel() {
+  const c = useCase();
   const id = useGame((s) => s.activeSuspect) as SuspectId;
-  const chat = useGame((s) => s.chats[id]);
-  const asked = useGame((s) => s.asked[id]);
+  const chat = useGame((s) => s.chats[id]) || [];
+  const asked = useGame((s) => s.asked[id]) || [];
   const discovered = useGame((s) => s.discovered);
   const aiOnline = useGame((s) => s.aiOnline);
   const [pending, setPending] = useState(false);
   const [q, setQ] = useState('');
   const scroller = useRef<HTMLDivElement>(null);
-  const s = SUSPECTS[id];
+  const s = c.suspects.find((x) => x.id === id)!;
   const last = [...chat].reverse().find((m) => m.role === 'suspect');
 
   // Suspect greets the detective out loud when the interrogation opens.
   useEffect(() => {
-    const first = useGame.getState().chats[id];
+    const first = useGame.getState().chats[id] || [];
     if (first.length === 1) speak(id, first[0].text, true);
   }, [id]);
 
@@ -162,7 +154,7 @@ export function DialoguePanel() {
     st.addMessage(id, { role: 'player', text: label });
     setPending(true);
     sfx.interact();
-    const reply = await ask(id, opts, st.discovered, st.chats[id], st.aiOnline);
+    const reply = await ask(c.id, id, opts, st.discovered, st.chats[id] || [], st.aiOnline);
     useGame.getState().addMessage(id, { role: 'suspect', text: reply.dialogue, emotion: reply.emotion, source: reply.source });
     speak(id, reply.dialogue, true);
     if (opts.topicId) {
@@ -178,7 +170,7 @@ export function DialoguePanel() {
       <div className="dlg-layout">
         <aside className="dlg-profile">
           <div className="dlg-portrait">
-            <Portrait id={id} size={150} />
+            <Portrait suspect={s} size={150} />
             <div className={`emotion emo-${last?.emotion ?? 'calme'}`}>
               {EMO_ICON[last?.emotion ?? 'calme']} {last?.emotion ?? 'calme'}
             </div>
@@ -187,15 +179,15 @@ export function DialoguePanel() {
           <div className="profile-row"><span>Âge</span><b>{s.age} ans</b></div>
           <div className="profile-row"><span>Personnalité</span><b>{s.personality}</b></div>
           <div className="profile-row"><span>Mobile apparent</span><b>{s.motive}</b></div>
-          <div className={`ai-badge ${aiOnline ? 'on' : ''}`}>{aiOnline ? '● Réponses reformulées par IA locale' : '○ Mode scripté (Ollama indisponible)'}</div>
+          <div className={`ai-badge ${aiOnline ? 'on' : ''}`}>{aiOnline ? '● Réponses reformulées par IA locale' : '○ Mode scripté (IA indisponible)'}</div>
         </aside>
         <section className="dlg-chat">
           <div className="chat-scroll" ref={scroller}>
             {chat.map((m, i) => (
               <div key={i} className={`msg msg-${m.role}`}>
-                {m.role === 'suspect' && <Portrait id={id} size={30} />}
+                {m.role === 'suspect' && <Portrait suspect={s} size={30} />}
                 <div className="bubble">
-                  <div className="bubble-name">{m.role === 'player' ? 'Det. Alex Morgan' : s.name.split(' ')[0]}</div>
+                  <div className="bubble-name">{m.role === 'player' ? 'Det. Alex Morgan' : firstName(s)}</div>
                   {m.text}
                   {m.source === 'ai' && <span className="src">IA</span>}
                 </div>
@@ -203,7 +195,7 @@ export function DialoguePanel() {
             ))}
             {pending && (
               <div className="msg msg-suspect">
-                <Portrait id={id} size={30} />
+                <Portrait suspect={s} size={30} />
                 <div className="bubble typing"><span /><span /><span /></div>
               </div>
             )}
@@ -211,7 +203,7 @@ export function DialoguePanel() {
           <div className="section-label">Questions</div>
           <div className="topics">
             {s.topics.map((t) => {
-              const lockedClue = t.requiresClue && !discovered.includes(t.requiresClue) ? CLUES[t.requiresClue] : null;
+              const lockedClue = t.requiresClue && !discovered.includes(t.requiresClue) ? c.clues.find((x) => x.id === t.requiresClue) : null;
               if (lockedClue) {
                 return (
                   <button key={t.id} className="topic locked" disabled title={`Nécessite : ${lockedClue.name}`}>
@@ -240,7 +232,7 @@ export function DialoguePanel() {
                 send({ question: text }, text);
               }}
             >
-              <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={200} placeholder="Posez votre propre question… (IA locale)" disabled={pending} />
+              <input value={q} onChange={(e) => setQ(e.target.value)} maxLength={200} placeholder="Posez votre propre question… (IA)" disabled={pending} />
               <button className="btn btn-primary" disabled={pending || !q.trim()}>
                 Demander
               </button>
@@ -254,25 +246,26 @@ export function DialoguePanel() {
 
 // ---------------------------------------------------------------- Accusation
 export function AccusePanel() {
+  const c = useCase();
   const [sel, setSel] = useState<SuspectId | null>(null);
   const [confirm, setConfirm] = useState(false);
   const contradictions = useGame((s) => s.contradictions);
   const cleared = useGame((s) => s.cleared);
   const accuse = useGame((s) => s.accuse);
+  const selected = c.suspects.find((x) => x.id === sel);
   return (
-    <PanelShell title="Qui a tué Edward Blackwood ?" eyebrow="Accusation finale — une seule chance" wide>
+    <PanelShell title={`Qui a tué ${c.victim.split(',')[0]} ?`} eyebrow="Accusation finale — une seule chance" wide>
       <div className="accuse-arc">
-        {SUSPECT_ORDER.map((id, i) => {
-          const s = SUSPECTS[id];
-          const contra = contradictions.filter((c) => c.startsWith(id)).length;
+        {c.suspects.map((s, i) => {
+          const contra = contradictions.filter((k) => k.startsWith(s.id + '.')).length;
           return (
-            <button key={id} className={`accuse-card ${sel === id ? 'selected' : ''} pos-${i}`} onClick={() => { setSel(id); setConfirm(false); sfx.interact(); }}>
-              <Portrait id={id} size={120} />
+            <button key={s.id} className={`accuse-card ${sel === s.id ? 'selected' : ''} pos-${i}`} onClick={() => { setSel(s.id); setConfirm(false); sfx.interact(); }}>
+              <Portrait suspect={s} size={120} />
               <div className="ac-name">{s.name}</div>
               <div className="ac-role">{s.role}</div>
               <div className="ac-motive">Mobile : {s.motive}</div>
               <div className="sm-tags center">
-                {cleared.includes(id) && <span className="tag ok">✔ Version confirmée</span>}
+                {cleared.includes(s.id) && <span className="tag ok">✔ Version confirmée</span>}
                 {contra > 0 && <span className="tag warn">⚠ {contra} contradiction{contra > 1 ? 's' : ''}</span>}
               </div>
             </button>
@@ -280,17 +273,17 @@ export function AccusePanel() {
         })}
       </div>
       <footer className="panel-foot">
-        <span className="muted">{sel ? (confirm ? 'Cette décision est définitive.' : `Vous accusez ${SUSPECTS[sel].name}.`) : 'Sélectionnez un suspect.'}</span>
+        <span className="muted">{selected ? (confirm ? 'Cette décision est définitive.' : `Vous accusez ${selected.name}.`) : 'Sélectionnez un suspect.'}</span>
         {!confirm ? (
           <button className="btn btn-primary" disabled={!sel} onClick={() => setConfirm(true)}>
-            Accuser {sel ? SUSPECTS[sel].name.split(' ')[0] : ''}
+            Accuser {selected ? firstName(selected) : ''}
           </button>
         ) : (
           <button
             className="btn btn-danger"
             onClick={() => {
               if (!sel) return;
-              (isCorrectAccusation(sel) ? sfx.win : sfx.lose)();
+              (isCorrectAccusation(c, sel) ? sfx.win : sfx.lose)();
               accuse(sel);
             }}
           >
@@ -304,37 +297,41 @@ export function AccusePanel() {
 
 // ---------------------------------------------------------------- Ending
 export function EndingScreen() {
+  const c = useCase();
   const accused = useGame((s) => s.accused) as SuspectId;
   const discovered = useGame((s) => s.discovered);
   const contradictions = useGame((s) => s.contradictions);
   const replay = useGame((s) => s.replay);
+  const startCase = useGame((s) => s.startCase);
   const set = useGame((s) => s.set);
-  const correct = isCorrectAccusation(accused);
-  const { score, rank } = computeScore(correct, discovered, contradictions);
-  const culprit = SUSPECTS[CASE.culpritId];
-  const keyClues = CLUE_ORDER.filter((c) => CLUES[c].importance === 'clé');
-  const missed = CLUE_ORDER.filter((c) => !discovered.includes(c));
+  const correct = isCorrectAccusation(c, accused);
+  const { score, rank } = computeScore(c, correct, discovered, contradictions);
+  const culprit = c.suspects.find((x) => x.id === c.culpritId)!;
+  const accusedS = c.suspects.find((x) => x.id === accused)!;
+  const keyClues = c.clues.filter((x) => x.importance === 'clé');
+  const missed = c.clues.filter((x) => !discovered.includes(x.id));
+  const next = CASES[CASES.findIndex((x) => x.id === c.id) + 1];
 
   return (
     <div className="overlay end-overlay">
       <div className="glass end-card">
         <div className={`verdict ${correct ? 'win' : 'lose'}`}>
-          <div className="eyebrow">{correct ? 'Affaire résolue' : 'Erreur judiciaire'}</div>
-          <h1>{correct ? `${culprit.name} est arrêtée.` : `${SUSPECTS[accused].name} était innocent${accused === 'thomas' ? '' : 'e'}.`}</h1>
-          <p className="lead">
+          <div className="eyebrow">{correct ? `Affaire résolue · ${c.title}` : `Erreur judiciaire · ${c.title}`}</div>
+          <h1>
             {correct
-              ? 'Confrontée au journal des badges et à son parapluie trempé, Eleanor craque. Elle avoue avoir frappé Edward pour l’empêcher de la dénoncer.'
-              : `Pendant que vous arrêtiez la mauvaise personne, ${culprit.name} quittait discrètement le pays. Le vrai coupable court toujours.`}
-          </p>
+              ? `${culprit.name} est arrêté${culprit.look.female ? 'e' : ''}.`
+              : `${accusedS.name} était innocent${accusedS.look.female ? 'e' : ''}.`}
+          </h1>
+          <p className="lead">{correct ? c.ending.win : c.ending.lose}</p>
         </div>
         <div className="end-grid">
           <section>
             <div className="section-label">Ce qui s’est vraiment passé</div>
-            <p className="doc-text">{CASE.explanation}</p>
+            <p className="doc-text">{c.explanation}</p>
             <div className="section-label">Chronologie</div>
             <ol className="timeline">
-              {TIMELINE.map((e) => (
-                <li key={e.time} className={e.time === CASE.murderTime ? 'crime' : ''}>
+              {c.timeline.map((e) => (
+                <li key={e.time} className={e.time === c.murderTime ? 'crime' : ''}>
                   <b>{e.time}</b> {e.text}
                 </li>
               ))}
@@ -350,21 +347,26 @@ export function EndingScreen() {
             <div className="rank">{rank}</div>
             <div className="section-label">Preuves qui désignaient le coupable</div>
             <ul className="evidence-list">
-              {keyClues.map((c) => (
-                <li key={c} className={discovered.includes(c) ? 'ok' : 'miss'}>
-                  {discovered.includes(c) ? '✔' : '✘'} {CLUES[c].icon} {CLUES[c].name}
+              {keyClues.map((x) => (
+                <li key={x.id} className={discovered.includes(x.id) ? 'ok' : 'miss'}>
+                  {discovered.includes(x.id) ? '✔' : '✘'} {x.icon} {x.name}
                 </li>
               ))}
             </ul>
             <div className="muted small">
-              {missed.length ? `Preuves manquées : ${missed.map((c) => CLUES[c].name).join(', ')}.` : 'Aucune preuve manquée.'} · Contradictions relevées : {contradictions.length}
+              {missed.length ? `Preuves manquées : ${missed.map((x) => x.name).join(', ')}.` : 'Aucune preuve manquée.'} · Contradictions relevées : {contradictions.length}
             </div>
             <div className="end-actions">
-              <button className="btn btn-primary" onClick={() => { initAudio(); replay(); }}>
+              {correct && next && (
+                <button className="btn btn-primary" onClick={() => { initAudio(); startCase(next.id); }}>
+                  ▶ Affaire suivante : {next.title}
+                </button>
+              )}
+              <button className={`btn ${correct && next ? '' : 'btn-primary'}`} onClick={() => { initAudio(); replay(); }}>
                 ↺ Rejouer l’enquête
               </button>
-              <button className="btn" onClick={() => { replay(); set({ phase: 'title' }); }}>
-                Écran titre
+              <button className="btn" onClick={() => set({ phase: 'cases' })}>
+                🗂️ Choix de l’affaire
               </button>
             </div>
           </section>
@@ -374,41 +376,94 @@ export function EndingScreen() {
   );
 }
 
-// ---------------------------------------------------------------- Title & intro
+// ---------------------------------------------------------------- Title, case select & intro
 export function TitleScreen() {
   const set = useGame((s) => s.set);
   const aiOnline = useGame((s) => s.aiOnline);
   const aiModel = useGame((s) => s.aiModel);
   const kokoroOnline = useGame((s) => s.kokoroOnline);
+  const touch = useGame((s) => s.touch);
   return (
     <div className="overlay title-overlay">
       <div className="title-wrap">
-        <div className="title-badge">🕵️ Une enquête de l’inspecteur Alex Morgan</div>
+        <div className="title-badge">🕵️ Les enquêtes de l’inspecteur Alex Morgan</div>
         <h1 className="game-title">
           AI Detective
-          <span>La Dernière Nuit</span>
+          <span>Les Affaires Blackwood</span>
         </h1>
-        <p className="premise">{CASE.introduction}</p>
-        <p className="instruction">Fouillez le manoir, interrogez les trois suspects et démasquez l’assassin.</p>
+        <p className="premise">
+          Trois crimes, un même manoir. Fouillez les pièces, interrogez les suspects, relevez leurs contradictions — et n’accusez qu’à coup sûr : vous n’aurez qu’une
+          chance par affaire.
+        </p>
+        <p className="instruction">Résolvez une affaire pour débloquer la suivante.</p>
         <div className="title-actions">
           <button
             className="btn btn-primary btn-lg"
             onClick={() => {
               initAudio();
               sfx.open();
-              set({ phase: 'intro' });
+              set({ phase: 'cases' });
             }}
           >
-            Commencer l’enquête
+            Commencer
           </button>
           <SoundToggle />
           <VoiceToggle />
           <RainToggle />
         </div>
         <div className="title-meta">
-          <span className={`ai-badge ${aiOnline ? 'on' : ''}`}>{aiOnline ? `● IA locale : ${aiModel}` : '○ Dialogues scriptés (IA locale non détectée)'}</span>
+          <span className={`ai-badge ${aiOnline ? 'on' : ''}`}>{aiOnline ? `● IA : ${aiModel}` : '○ Dialogues scriptés'}</span>
           <span className={`ai-badge ${kokoroOnline ? 'on' : ''}`}>{kokoroOnline ? '● Voix ARIA : Kokoro TTS' : '○ Voix ARIA : navigateur'}</span>
-          <span className="muted">≈ 5 minutes · clavier + souris</span>
+          <span className="muted">≈ 5 minutes par affaire · {touch ? 'écran tactile' : 'clavier + souris'}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function CaseSelect() {
+  const progress = useGame((s) => s.progress);
+  const startCase = useGame((s) => s.startCase);
+  const set = useGame((s) => s.set);
+  return (
+    <div className="overlay cases-overlay">
+      <div className="cases-wrap">
+        <div className="cases-head">
+          <div>
+            <div className="eyebrow">Dossiers de l’inspecteur Morgan</div>
+            <h2>Choisissez une affaire</h2>
+          </div>
+          <button className="btn btn-ghost" onClick={() => set({ phase: 'title' })}>
+            ← Retour
+          </button>
+        </div>
+        <div className="case-grid">
+          {CASES.map((c) => {
+            const unlocked = isUnlocked(progress, c);
+            const best = progress[c.id];
+            return (
+              <button
+                key={c.id}
+                className={`case-card ${unlocked ? '' : 'locked'} ${best !== undefined ? 'solved' : ''}`}
+                disabled={!unlocked}
+                onClick={() => {
+                  initAudio();
+                  sfx.open();
+                  startCase(c.id);
+                }}
+              >
+                <div className="case-num">Affaire n°{c.order}</div>
+                <div className="case-title">{unlocked ? c.title : 'Dossier scellé'}</div>
+                <div className="case-diff" title="Difficulté">
+                  {STARS(c.difficulty)}
+                </div>
+                <p className="case-tag">{unlocked ? c.tagline : 'Résolvez l’affaire précédente pour ouvrir ce dossier.'}</p>
+                <div className="case-foot">
+                  {!unlocked ? '🔒 Verrouillée' : best !== undefined ? `✔ Résolue · meilleur score ${best}/100` : '▶ Nouvelle enquête'}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>
@@ -416,26 +471,42 @@ export function TitleScreen() {
 }
 
 export function IntroScreen() {
+  const c = useCase();
   const set = useGame((s) => s.set);
+  const touch = useGame((s) => s.touch);
   return (
     <div className="overlay intro-overlay">
       <div className="glass intro-card">
-        <div className="eyebrow">Rapport de police · 23h12</div>
-        <h2>Manoir Blackwood</h2>
+        <div className="eyebrow">
+          Rapport de police · {c.report.time} · Affaire n°{c.order}
+        </div>
+        <h2>{c.title}</h2>
         <div className="report">
-          <p><b>Victime :</b> {CASE.victim}.</p>
-          <p><b>Lieu :</b> son bureau, aile nord-ouest. Frappé avec une statuette en bronze.</p>
-          <p><b>Présents :</b> Victoria Blackwood (épouse), Thomas Reed (sécurité), Eleanor Hayes (assistante, revenue à l’appel de la police).</p>
-          <p><b>Votre mission :</b> établir l’heure du crime, vérifier chaque alibi, puis accuser le coupable. Vous n’aurez qu’une chance.</p>
+          <p>{c.introduction}</p>
+          <p><b>Victime :</b> {c.victim}.</p>
+          <p><b>Lieu :</b> {c.report.place}</p>
+          <p><b>Présents :</b> {c.report.present}</p>
+          <p><b>Votre mission :</b> {c.report.mission}</p>
         </div>
-        <div className="intro-controls">
-          <div><kbd>WASD</kbd><span>Se déplacer</span></div>
-          <div><kbd>Souris</kbd><span>Regarder</span></div>
-          <div><kbd>E</kbd><span>Examiner / parler</span></div>
-          <div><kbd>I</kbd><span>Dossier &amp; accusation</span></div>
-          <div><kbd>H</kbd><span>Aide d’ARIA</span></div>
-          <div><kbd>Échap</kbd><span>Pause</span></div>
-        </div>
+        {touch ? (
+          <div className="intro-controls">
+            <div><kbd>🕹️</kbd><span>Joystick : se déplacer</span></div>
+            <div><kbd>👆</kbd><span>Glisser : regarder</span></div>
+            <div><kbd>🔎</kbd><span>Bouton : examiner / parler</span></div>
+            <div><kbd>🗂️</kbd><span>Dossier &amp; accusation</span></div>
+            <div><kbd>🤖</kbd><span>Aide d’ARIA</span></div>
+            <div><kbd>⏸</kbd><span>Pause</span></div>
+          </div>
+        ) : (
+          <div className="intro-controls">
+            <div><kbd>WASD</kbd><span>Se déplacer</span></div>
+            <div><kbd>Souris</kbd><span>Regarder</span></div>
+            <div><kbd>E</kbd><span>Examiner / parler</span></div>
+            <div><kbd>I</kbd><span>Dossier &amp; accusation</span></div>
+            <div><kbd>H</kbd><span>Aide d’ARIA</span></div>
+            <div><kbd>Échap</kbd><span>Pause</span></div>
+          </div>
+        )}
         <button
           className="btn btn-primary btn-lg"
           onClick={() => {

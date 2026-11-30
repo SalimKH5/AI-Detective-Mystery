@@ -1,6 +1,6 @@
 # AI-Detective-Mystery
 
-**AI Detective — La Dernière Nuit**: a first-person 3D noir murder mystery that runs in the browser. It was built during a 2-hour game jam. All game text is in French.
+**AI Detective — Les Affaires Blackwood**: a first-person 3D noir murder mystery that runs in the browser. It was built during a 2-hour game jam. All game text is in French.
 
 Edward Blackwood has been found dead in his mansion during a storm. You explore 4 rooms, collect 5 clues and question 3 suspects. Then you make a single accusation, and the game logic checks whether it is correct.
 
@@ -43,6 +43,36 @@ cp .env.example .env         # optional, to change the URL/model
 - `validateMystery()` checks the case: exactly 3 suspects, 1 culprit, valid clue IDs, an ordered timeline, at least 2 contradictions exposing the culprit, and every innocent suspect can be cleared by evidence.
 
 API (dev server): `GET /api/health`, `POST /api/game/start`, `POST /api/dialogue`.
+
+## Cases (levels)
+
+Three handcrafted cases in the same mansion. Solving one unlocks the next. Progress and best scores are saved in `localStorage`.
+
+| # | Case | Difficulty | Clues | Clues needed to accuse |
+|---|------|------------|-------|------------------------|
+| 1 | La Dernière Nuit: a magnate killed during a storm | ★☆☆ | 5 | 3 |
+| 2 | Le Dernier Toast: a collector poisoned at a dinner | ★★☆ | 5 | 3 |
+| 3 | Le Tableau Disparu: a security chief strangled, a masterpiece swapped for a copy | ★★★ | 6 | 4 |
+
+Each case lives in `src/data/cases/*.ts`. `validateCase()` checks every case: 3 suspects, 1 culprit exposed by at least 2 contradictions, every innocent clearable by evidence, valid clue and spot IDs, and an ordered timeline.
+
+## Mobile
+
+The game is playable on phones and tablets (landscape recommended):
+- **Move:** a virtual joystick appears where you touch the left side of the screen.
+- **Look:** swipe on the right side.
+- **Act:** a large 🔎/💬 button examines or questions whatever is under the crosshair, plus buttons for the case file, ARIA, and pause.
+- **Layout:** the HUD, panels and subtitles are compact on small screens.
+
+## Playing the deployed site with your PC's AI (Tailscale Funnel)
+
+```bash
+npm run api                     # game API on 127.0.0.1:8787 (Ollama + Kokoro behind it)
+tailscale funnel --bg 8787      # public HTTPS URL, e.g. https://<machine>.<tailnet>.ts.net
+```
+Set `VITE_API_URL` to that URL in the Vercel project, then redeploy.
+- **What's exposed:** only the game routes (`/api/health`, `/api/dialogue`, `/api/tts`). They're restricted to the Vercel origins and rate-limited per visitor.
+- **When your PC is off:** the site falls back to scripted mode.
 
 ## ARIA voice-over (optional Kokoro TTS)
 

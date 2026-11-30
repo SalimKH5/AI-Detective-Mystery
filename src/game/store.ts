@@ -1,7 +1,18 @@
 import { create } from 'zustand';
-import { CLUES, SUSPECTS, type ClueId, type Emotion, type SuspectId } from '../data/mystery';
+import {
+  CASES,
+  clueOf,
+  computeScore,
+  getCase,
+  isCorrectAccusation,
+  suspectOf,
+  type CaseData,
+  type ClueId,
+  type Emotion,
+  type SuspectId,
+} from '../data/mystery';
 
-export type Phase = 'title' | 'intro' | 'playing' | 'ended';
+export type Phase = 'title' | 'cases' | 'intro' | 'playing' | 'ended';
 export type Panel = null | 'inventory' | 'dialogue' | 'accuse';
 
 export interface ChatMessage {
@@ -24,6 +35,9 @@ interface GameState {
   panel: Panel;
   locked: boolean;
   runId: number;
+  caseId: string;
+  /** Best score per solved case (unlocks the next case). */
+  progress: Record<string, number>;
   targetId: string | null;
   discovered: ClueId[];
   asked: Record<SuspectId, string[]>;
@@ -39,9 +53,8 @@ interface GameState {
   aiModel: string;
   kokoroOnline: boolean;
   accused: SuspectId | null;
-  playerPos: [number, number, number];
-  playerYaw: number;
   flash: number; // lightning timestamp for UI flash
+  touch: boolean; // touch device → on-screen controls
 
   set: (p: Partial<GameState>) => void;
   setTarget: (id: string | null) => void;
@@ -52,11 +65,9 @@ interface GameState {
   addMessage: (id: SuspectId, m: ChatMessage) => void;
   markAsked: (id: SuspectId, topicId: string) => void;
   accuse: (id: SuspectId) => void;
+  startCase: (id: string) => void;
   replay: () => void;
 }
-
-const emptyAsked = (): Record<SuspectId, string[]> => ({ victoria: [], thomas: [], eleanor: [] });
-const emptyChats = (): Record<SuspectId, ChatMessage[]> => ({ victoria: [], thomas: [], eleanor: [] });
 
 function loadPref(key: string) {
   try {
@@ -66,47 +77,69 @@ function loadPref(key: string) {
   }
 }
 
-function loadVoice() {
+function loadProgress(): Record<string, number> {
   try {
-    return localStorage.getItem('detective.voice') !== 'off';
+    return JSON.parse(localStorage.getItem('detective.progress') || '{}') || {};
   } catch {
-    return true;
+    return {};
   }
 }
 
-function loadSound() {
+function saveProgress(p: Record<string, number>) {
   try {
-    return localStorage.getItem('detective.sound') !== 'off';
+    localStorage.setItem('detective.progress', JSON.stringify(p));
   } catch {
-    return true;
+    /* storage optional */
   }
 }
+
+const isTouch = () => {
+  try {
+    return window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+  } catch {
+    return false;
+  }
+};
+
+/** A case is unlocked when it's the first one or the previous case has been solved. */
+export function isUnlocked(progress: Record<string, number>, c: CaseData) {
+  const idx = CASES.findIndex((x) => x.id === c.id);
+  return idx <= 0 || CASES[idx - 1].id in progress;
+}
+
+/** The case currently being played (non-hook access). */
+export const activeCase = () => getCase(useGame.getState().caseId);
 
 let toastId = 1;
 
+const freshRun = () => ({
+  panel: null as Panel,
+  targetId: null,
+  discovered: [] as ClueId[],
+  asked: {} as Record<SuspectId, string[]>,
+  contradictions: [] as string[],
+  cleared: [] as SuspectId[],
+  chats: {} as Record<SuspectId, ChatMessage[]>,
+  activeSuspect: null,
+  toasts: [] as Toast[],
+  accused: null,
+});
+
 export const useGame = create<GameState>((set, get) => ({
   phase: 'title',
-  panel: null,
   locked: false,
   runId: 0,
-  targetId: null,
-  discovered: [],
-  asked: emptyAsked(),
-  contradictions: [],
-  cleared: [],
-  chats: emptyChats(),
-  activeSuspect: null,
-  toasts: [],
-  soundOn: loadSound(),
-  voiceOn: loadVoice(),
+  caseId: CASES[0].id,
+  progress: loadProgress(),
+  soundOn: loadPref('detective.sound'),
+  voiceOn: loadPref('detective.voice'),
   rainOn: loadPref('detective.rain'),
   aiOnline: false,
   aiModel: '',
   kokoroOnline: false,
-  accused: null,
-  playerPos: [5, 0, 8.5],
-  playerYaw: 0,
   flash: 0,
+  touch: isTouch(),
+  ...freshRun(),
 
   set: (p) => set(p),
   setTarget: (id) => {
@@ -115,7 +148,7 @@ export const useGame = create<GameState>((set, get) => ({
   collect: (id) => {
     if (get().discovered.includes(id)) return false;
     set({ discovered: [...get().discovered, id] });
-    const c = CLUES[id];
+    const c = clueOf(activeCase(), id);
     get().toast({ kind: 'clue', title: `Preuve : ${c.name}`, text: c.description, icon: c.icon });
     return true;
   },
@@ -127,54 +160,39 @@ export const useGame = create<GameState>((set, get) => ({
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
   openDialogue: (id) => {
     const chats = { ...get().chats };
-    if (chats[id].length === 0) {
-      const s = SUSPECTS[id];
-      chats[id] = [{ role: 'suspect', text: greeting(id), emotion: s.topics[0].emotion, source: 'script' }];
+    if (!chats[id]?.length) {
+      const s = suspectOf(activeCase(), id);
+      chats[id] = [{ role: 'suspect', text: s.greeting, emotion: s.topics[0].emotion, source: 'script' }];
     }
     set({ panel: 'dialogue', activeSuspect: id, chats });
   },
-  addMessage: (id, m) => set({ chats: { ...get().chats, [id]: [...get().chats[id], m] } }),
+  addMessage: (id, m) => set({ chats: { ...get().chats, [id]: [...(get().chats[id] || []), m] } }),
   markAsked: (id, topicId) => {
     const asked = get().asked;
-    if (asked[id].includes(topicId)) return;
-    set({ asked: { ...asked, [id]: [...asked[id], topicId] } });
-    const topic = SUSPECTS[id].topics.find((t) => t.id === topicId);
+    const list = asked[id] || [];
+    if (list.includes(topicId)) return;
+    set({ asked: { ...asked, [id]: [...list, topicId] } });
+    const s = suspectOf(activeCase(), id);
+    const topic = s.topics.find((t) => t.id === topicId);
     if (topic?.contradiction) {
       set({ contradictions: [...get().contradictions, `${id}.${topicId}`] });
-      get().toast({ kind: 'contradiction', title: 'Contradiction relevée !', text: `${SUSPECTS[id].name} se contredit face aux preuves.`, icon: '⚠️' });
+      get().toast({ kind: 'contradiction', title: 'Contradiction relevée !', text: `${s.name} se contredit face aux preuves.`, icon: '⚠️' });
     }
     if (topic?.clears && !get().cleared.includes(id)) {
       set({ cleared: [...get().cleared, id] });
-      get().toast({ kind: 'clear', title: 'Piste affaiblie', text: `Les preuves confirment la version de ${SUSPECTS[id].name}.`, icon: '✔️' });
+      get().toast({ kind: 'clear', title: 'Piste affaiblie', text: `Les preuves confirment la version de ${s.name}.`, icon: '✔️' });
     }
   },
-  accuse: (id) => set({ accused: id, phase: 'ended', panel: null }),
-  replay: () =>
-    set({
-      phase: 'intro',
-      panel: null,
-      runId: get().runId + 1,
-      targetId: null,
-      discovered: [],
-      asked: emptyAsked(),
-      contradictions: [],
-      cleared: [],
-      chats: emptyChats(),
-      activeSuspect: null,
-      toasts: [],
-      accused: null,
-      playerPos: [5, 0, 8.5],
-      playerYaw: 0,
-    }),
+  accuse: (id) => {
+    const c = activeCase();
+    if (isCorrectAccusation(c, id)) {
+      const { score } = computeScore(c, true, get().discovered, get().contradictions);
+      const progress = { ...get().progress, [c.id]: Math.max(score, get().progress[c.id] ?? 0) };
+      saveProgress(progress);
+      set({ progress });
+    }
+    set({ accused: id, phase: 'ended', panel: null });
+  },
+  startCase: (id) => set({ ...freshRun(), caseId: id, phase: 'intro', runId: get().runId + 1 }),
+  replay: () => set({ ...freshRun(), phase: 'intro', runId: get().runId + 1 }),
 }));
-
-function greeting(id: SuspectId) {
-  switch (id) {
-    case 'victoria':
-      return 'Inspecteur. Faites vite, je vous prie. Cette nuit est déjà assez longue.';
-    case 'thomas':
-      return 'Inspecteur. Je suis à votre disposition. J’ai déjà tout dit aux agents, mais allez-y.';
-    case 'eleanor':
-      return 'Bonsoir, inspecteur. Je suis revenue dès que la police m’a appelée. Comment puis-je vous aider ?';
-  }
-}

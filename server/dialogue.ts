@@ -1,6 +1,6 @@
 // Server-side AI dialogue. Runs inside the Vite dev server (see vite.config.ts).
 // Only AUTHORIZED facts are sent to Ollama; the canonical truth stays in src/data/mystery.ts.
-import { CLUES, SUSPECTS, type ClueId, type Emotion, type SuspectId } from '../src/data/mystery';
+import { CASES, getCase, type Emotion } from '../src/data/mystery';
 
 const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
 const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen3:4b';
@@ -43,9 +43,12 @@ function clean(s: unknown, max = 600) {
 }
 
 export async function dialogue(body: DialogueRequest): Promise<DialogueResponse> {
-  const suspect = SUSPECTS[body.suspectId as SuspectId];
+  if (body.caseId && !CASES.some((c) => c.id === body.caseId)) throw new Error('invalid-case');
+  const kase = getCase(body.caseId);
+  const suspect = kase.suspects.find((s) => s.id === body.suspectId);
   if (!suspect) throw new Error('invalid-suspect');
-  const discovered = new Set((body.discoveredClues || []).filter((c) => c in CLUES) as ClueId[]);
+  const clueName = (id: string) => kase.clues.find((c) => c.id === id)?.name;
+  const discovered = new Set((body.discoveredClues || []).filter((c) => !!clueName(c)));
   const allowedTopics = suspect.topics.filter((t) => !t.requiresClue || discovered.has(t.requiresClue));
   const topic = body.topicId ? allowedTopics.find((t) => t.id === body.topicId) : undefined;
   if (body.topicId && !topic) throw new Error('topic-locked');
@@ -58,14 +61,14 @@ export async function dialogue(body: DialogueRequest): Promise<DialogueResponse>
 
   // Authorized knowledge only: public facts + answers already unlocked by discovered evidence.
   const facts = [...suspect.publicFacts, ...allowedTopics.map((t) => `Si on te demande « ${t.label} » : ${t.answer}`)];
-  const evidence = [...discovered].map((c) => `- ${CLUES[c].name}`).join('\n') || '- aucune';
+  const evidence = [...discovered].map((c) => `- ${clueName(c)}`).join('\n') || '- aucune';
   const history = (body.conversationHistory || [])
     .slice(-6)
     .map((m) => `${m.role === 'player' ? 'Détective' : suspect.name}: ${clean(m.text, 200)}`)
     .join('\n');
 
   const system = [
-    `Tu joues ${suspect.name}, ${suspect.role.toLowerCase()}, ${suspect.age} ans, interrogé(e) par un détective la nuit du meurtre d'Edward Blackwood.`,
+    `Tu joues ${suspect.name}, ${suspect.role.toLowerCase()}, ${suspect.age} ans, interrogé(e) par un détective après la mort de ${kase.victim}.`,
     `Personnalité : ${suspect.personality}`,
     `Style : ${suspect.dialogueStyle}`,
     'RÈGLES ABSOLUES :',

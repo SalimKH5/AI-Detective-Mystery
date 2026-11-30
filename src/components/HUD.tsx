@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { ACCUSATION_MIN_CLUES, CLUE_ORDER, SUSPECT_ORDER } from '../data/mystery';
+import { getCase } from '../data/mystery';
 import { sfx } from '../audio/sound';
 import { getObjective } from '../game/objectives';
 import { controlsApi, player } from '../game/registry';
-import { useGame } from '../game/store';
-import { INTERACTABLES, ROOMS, roomAt } from '../game/world';
+import { activeCase, useGame } from '../game/store';
+import { interactablesFor, ROOMS, roomAt, SLOTS } from '../game/world';
 import { RainToggle, SoundToggle, VoiceToggle } from './SoundToggle';
 import { askAria } from './Narrator';
 
@@ -14,7 +14,9 @@ const TYPE_LABEL = { clue: 'Indice', suspect: 'Suspect', door: 'Porte', object: 
 export function InteractionTooltip() {
   const targetId = useGame((s) => s.targetId);
   const discovered = useGame((s) => s.discovered);
-  const it = targetId ? INTERACTABLES[targetId] : null;
+  const caseId = useGame((s) => s.caseId);
+  const touch = useGame((s) => s.touch);
+  const it = targetId ? interactablesFor(getCase(caseId))[targetId] : null;
   if (!it) return null;
   const collected = it.clueId && discovered.includes(it.clueId);
   return (
@@ -25,7 +27,7 @@ export function InteractionTooltip() {
       </div>
       <p className="tooltip-desc">{it.description}</p>
       <div className="tooltip-key">
-        <kbd>E</kbd> <span>ou clic pour {it.interactionLabel}</span>
+        {touch ? <span>Touchez 🔎 pour {it.interactionLabel}</span> : <><kbd>E</kbd> <span>ou clic pour {it.interactionLabel}</span></>}
       </div>
     </div>
   );
@@ -35,7 +37,8 @@ function Objective() {
   const discovered = useGame((s) => s.discovered);
   const asked = useGame((s) => s.asked);
   const contradictions = useGame((s) => s.contradictions);
-  const o = getObjective({ discovered, asked, contradictions });
+  const caseId = useGame((s) => s.caseId);
+  const o = getObjective(getCase(caseId), { discovered, asked, contradictions });
   return (
     <div className="objective glass" key={o.step}>
       <div className="eyebrow">Objectif actuel</div>
@@ -48,7 +51,8 @@ function Counter() {
   const discovered = useGame((s) => s.discovered);
   const contradictions = useGame((s) => s.contradictions);
   const aiOnline = useGame((s) => s.aiOnline);
-  const ready = discovered.length >= ACCUSATION_MIN_CLUES;
+  const c = getCase(useGame((s) => s.caseId));
+  const ready = discovered.length >= c.accusationMinClues;
   return (
     <div className="counter glass">
       <div className="counter-row">
@@ -57,18 +61,18 @@ function Counter() {
           <div className="eyebrow">Preuves</div>
           <div className="counter-val">
             {discovered.length}
-            <small>/{CLUE_ORDER.length}</small>
+            <small>/{c.clues.length}</small>
           </div>
         </div>
         <div className="pips">
-          {CLUE_ORDER.map((c) => (
-            <span key={c} className={discovered.includes(c) ? 'pip on' : 'pip'} />
+          {c.clues.map((x) => (
+            <span key={x.id} className={discovered.includes(x.id) ? 'pip on' : 'pip'} />
           ))}
         </div>
       </div>
       <div className="counter-sub">
         <span>⚠️ {contradictions.length} contradiction{contradictions.length > 1 ? 's' : ''}</span>
-        <span className={ready ? 'ready' : ''}>{ready ? '⚖️ Accusation possible' : `⚖️ ${ACCUSATION_MIN_CLUES - discovered.length} preuve(s) avant accusation`}</span>
+        <span className={ready ? 'ready' : ''}>{ready ? '⚖️ Accusation possible' : `⚖️ ${c.accusationMinClues - discovered.length} preuve(s) avant accusation`}</span>
       </div>
       <div className={`ai-badge ${aiOnline ? 'on' : ''}`} title={aiOnline ? 'Dialogues reformulés par Ollama' : 'Ollama indisponible : dialogues scriptés'}>
         {aiOnline ? '● IA locale active' : '○ Mode scripté (sans IA)'}
@@ -95,7 +99,6 @@ function Toasts() {
   );
 }
 
-const SUSPECT_POS = { eleanor: [7, 3.2], victoria: [-3, 7.5], thomas: [7.5, -4.5] } as const;
 
 function Minimap() {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -129,8 +132,8 @@ function Minimap() {
         c.fillRect(px - 5, py - 5, 10, 10);
       }
       // suspects
-      for (const id of SUSPECT_ORDER) {
-        const [px, py] = toPx(SUSPECT_POS[id][0], SUSPECT_POS[id][1]);
+      for (const sus of activeCase().suspects) {
+        const [px, py] = toPx(SLOTS[sus.slot][0], SLOTS[sus.slot][1]);
         c.fillStyle = '#9fb7d0';
         c.beginPath();
         c.arc(px, py, 3.2, 0, Math.PI * 2);
@@ -151,7 +154,7 @@ function Minimap() {
       c.fill();
       c.restore();
       const room = ROOMS.find((r) => r.id === roomAt(player.x, player.z));
-      if (roomLabel.current) roomLabel.current.textContent = `${room?.name ?? ''} · ${discovered.length}/5`;
+      if (roomLabel.current) roomLabel.current.textContent = `${room?.name ?? ''} · ${discovered.length}/${activeCase().clues.length}`;
       raf = requestAnimationFrame(draw);
     };
     draw();
@@ -168,7 +171,7 @@ function Minimap() {
 function PauseOverlay() {
   const s = useGame();
   if (s.locked || s.panel || s.phase !== 'playing') return null;
-  const ready = s.discovered.length >= ACCUSATION_MIN_CLUES;
+  const ready = s.discovered.length >= activeCase().accusationMinClues;
   return (
     <div className="overlay pause-overlay">
       <div className="glass pause-card">

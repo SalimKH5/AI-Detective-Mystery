@@ -68,8 +68,8 @@ export const woodTexture = (key: string, base: string) => {
   return t;
 };
 
-export const clockFaceTexture = () =>
-  canvasTexture('clock', 256, 256, (c, w) => {
+export const clockFaceTexture = (h = 10, m = 42) =>
+  canvasTexture(`clock-${h}-${m}`, 256, 256, (c, w) => {
     const r = w / 2;
     c.fillStyle = '#efe6d2';
     c.beginPath();
@@ -93,8 +93,8 @@ export const clockFaceTexture = () =>
       c.lineTo(r + Math.cos(angle - Math.PI / 2) * len, r + Math.sin(angle - Math.PI / 2) * len);
       c.stroke();
     };
-    hand(((10 + 42 / 60) / 12) * Math.PI * 2, r * 0.45, 9); // 10:42
-    hand((42 / 60) * Math.PI * 2, r * 0.72, 5);
+    hand(((h + m / 60) / 12) * Math.PI * 2, r * 0.45, 9);
+    hand((m / 60) * Math.PI * 2, r * 0.72, 5);
     // cracks
     c.strokeStyle = 'rgba(30,30,30,0.7)';
     c.lineWidth = 2;

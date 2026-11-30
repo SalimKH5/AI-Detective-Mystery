@@ -3,24 +3,31 @@
 //  - Suspects use the browser's speech synthesis (distinct French voices).
 //  - If Kokoro is not running (or on the static Vercel deploy), ARIA falls back to the browser voice.
 // Every spoken line is also shown as a subtitle (sound is never the only channel).
-import type { SuspectId } from '../data/mystery';
+import type { CaseData } from '../data/mystery';
 import { duckAmbience } from './sound';
 import { API_BASE } from '../services/api';
 
-export type Speaker = 'aria' | SuspectId;
+export type Speaker = string; // 'aria' or a suspect id
 
 interface VoiceProfile {
   gender: 'm' | 'f';
   pitch: number;
   rate: number;
+  idx: number; // which matching system voice to prefer (so suspects differ)
 }
 
-const PROFILES: Record<Speaker, VoiceProfile> = {
-  aria: { gender: 'm', pitch: 0.8, rate: 1.05 }, // browser fallback: calm, low, precise
-  victoria: { gender: 'f', pitch: 0.95, rate: 0.95 },
-  eleanor: { gender: 'f', pitch: 1.15, rate: 1.05 },
-  thomas: { gender: 'm', pitch: 0.65, rate: 0.95 },
-};
+const ARIA_PROFILE: VoiceProfile = { gender: 'm', pitch: 0.8, rate: 1.05, idx: 0 }; // browser fallback
+let PROFILES: Record<string, VoiceProfile> = {};
+
+/** Map the active case's suspects to distinct browser voices. */
+export function registerSuspectVoices(c: CaseData) {
+  let f = 0;
+  let m = 1; // ARIA takes the first male voice
+  PROFILES = Object.fromEntries(
+    c.suspects.map((s) => [s.id, { gender: s.look.female ? 'f' : 'm', pitch: s.voice.pitch, rate: s.voice.rate, idx: s.look.female ? f++ : m++ } as VoiceProfile]),
+  );
+}
+const profileOf = (sp: Speaker) => (sp === 'aria' ? ARIA_PROFILE : PROFILES[sp] || ARIA_PROFILE);
 
 const MALE = /paul|henri|claude|thomas|nicolas|daniel|guillaume|mathieu|antoine|remy|rémy|male|homme/i;
 const FEMALE = /denise|julie|hortense|amelie|amélie|virginie|marie|audrey|aurelie|aurélie|eloise|éloïse|female|femme|google/i;
@@ -62,10 +69,9 @@ export const kokoroAvailable = () => kokoro;
 function pickVoice(speaker: Speaker): SpeechSynthesisVoice | undefined {
   const fr = voices.filter((v) => v.lang?.toLowerCase().startsWith('fr'));
   const pool = fr.length ? fr : voices;
-  const want = PROFILES[speaker].gender;
-  const match = pool.filter((v) => (want === 'm' ? MALE.test(v.name) && !/google/i.test(v.name) : FEMALE.test(v.name)));
-  const idx = speaker === 'eleanor' ? 1 : 0; // different suspects → different voices when possible
-  return match[idx] || match[0] || pool[0];
+  const p = profileOf(speaker);
+  const match = pool.filter((v) => (p.gender === 'm' ? MALE.test(v.name) && !/google/i.test(v.name) : FEMALE.test(v.name)));
+  return match.length ? match[p.idx % match.length] : pool[0];
 }
 
 function emit() {
@@ -126,7 +132,7 @@ function speakBrowser(item: Item, g: number) {
   const part = item.parts.shift();
   if (!part) return finishItem(g);
   const u = new SpeechSynthesisUtterance(part);
-  const p = PROFILES[item.speaker];
+  const p = profileOf(item.speaker);
   const v = pickVoice(item.speaker);
   if (v) u.voice = v;
   u.lang = v?.lang || 'fr-FR';

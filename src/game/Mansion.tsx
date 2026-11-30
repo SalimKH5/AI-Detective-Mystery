@@ -1,24 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { CLUE_ORDER } from '../data/mystery';
 import { sfx } from '../audio/sound';
-import { Character } from './Characters';
+import { CaseContent } from './CaseContent';
 import { Interactable } from './Interactable';
 import { lightning, occluders } from './registry';
 import { useGame } from './store';
-import {
-  checkerTexture,
-  clockFaceTexture,
-  outlineTexture,
-  paintingTexture,
-  paperTexture,
-  photoTexture,
-  rainTexture,
-  screenTexture,
-  woodTexture,
-} from './textures';
-import { addCollider, CLUE_POSITIONS, DOORWAYS, LINTELS, ROOMS, WALL_H, WALLS } from './world';
+import { checkerTexture, paintingTexture, photoTexture, rainTexture, screenTexture, woodTexture } from './textures';
+import { addCollider, DOORWAYS, LINTELS, ROOMS, WALL_H, WALLS } from './world';
 
 // Furniture colliders (registered once at module load).
 [
@@ -38,13 +27,10 @@ import { addCollider, CLUE_POSITIONS, DOORWAYS, LINTELS, ROOMS, WALL_H, WALLS } 
   [5.5, -9.25, 5.2, 1.1], // security desk
   [9.6, -6.5, 0.6, 3.2], // lockers
   [2.5, 4.5, 0.9, 0.9], // hall pedestal
-  [7, 3.2, 0.6, 0.6], // eleanor
-  [-3, 7.5, 0.6, 0.6], // victoria
-  [7.5, -4.5, 0.6, 0.6], // thomas
 ].forEach(([x, z, w, d]) => addCollider(x, z, w, d));
 
 /** Simple box helper. */
-function B({
+export function B({
   p,
   s,
   c,
@@ -209,32 +195,6 @@ function Fire() {
   );
 }
 
-/** Pulsing amber marker above clues that are not yet collected. */
-function ClueMarkers() {
-  const discovered = useGame((s) => s.discovered);
-  const refs = useRef<(THREE.Mesh | null)[]>([]);
-  useFrame((state) => {
-    const t = state.clock.elapsedTime;
-    refs.current.forEach((m, i) => {
-      if (!m) return;
-      m.position.y = CLUE_POSITIONS[CLUE_ORDER[i]][1] + 0.55 + Math.sin(t * 2 + i) * 0.06;
-      m.rotation.y = t * 1.5;
-    });
-  });
-  return (
-    <>
-      {CLUE_ORDER.map((id, i) =>
-        discovered.includes(id) ? null : (
-          <mesh key={id} ref={(m) => (refs.current[i] = m)} position={CLUE_POSITIONS[id]}>
-            <octahedronGeometry args={[0.07]} />
-            <meshBasicMaterial color="#e8b964" transparent opacity={0.85} />
-          </mesh>
-        ),
-      )}
-    </>
-  );
-}
-
 function Lightning() {
   const amb = useRef<THREE.AmbientLight>(null);
   const next = useRef(4 + Math.random() * 6);
@@ -254,10 +214,6 @@ function Lightning() {
 }
 
 export function Mansion() {
-  const clockTex = useMemo(clockFaceTexture, []);
-  const letterTex = useMemo(() => paperTexture('letter', ['Eleanor,', 'j’ai vérifié les', 'comptes moi-même.', 'Deux millions...', '', 'Demain, la police.', '         — E.B.']), []);
-  const willTex = useMemo(() => paperTexture('will', ['TESTAMENT', '', 'Je soussigné', 'Edward Blackwood', '...', 'enregistré chez', 'Maître Dufresne']), []);
-  const badgeTex = useMemo(() => screenTexture('badge', 'JOURNAL DES BADGES', ['22:00 E.HAYES  SORTIE', '22:30 CAM PORTAIL T.REED', '22:35 E.HAYES  ENTRÉE SERV.', '22:55 T.REED   POSTE', 'CAM BUREAU: OFF']), []);
   const camTexs = useMemo(
     () =>
       ['CAM 01 HALL', 'CAM 02 SALON', 'CAM 03 PORTAIL', 'CAM 04 BUREAU', 'CAM 05 SERVICE', 'CAM 06 JARDIN'].map((n, i) =>
@@ -265,7 +221,6 @@ export function Mansion() {
       ),
     [],
   );
-  const outlineTex = useMemo(outlineTexture, []);
   const photoTex = useMemo(photoTexture, []);
 
   return (
@@ -304,17 +259,6 @@ export function Mansion() {
         <circleGeometry args={[0.55, 24]} />
         <meshStandardMaterial color="#1a2a3a" roughness={0.05} metalness={0.4} transparent opacity={0.8} />
       </mesh>
-      <Interactable id="clue:umbrella" position={[1.0, 0.6, 8.6]} rotation={[0.18, 0, 0.12]}>
-        <mesh position={[0, 0.35, 0]}>
-          <coneGeometry args={[0.11, 0.9, 8]} />
-          <meshStandardMaterial color="#0c0d10" roughness={0.15} />
-        </mesh>
-        <mesh position={[0, 0.85, 0]}>
-          <torusGeometry args={[0.07, 0.015, 6, 12, Math.PI]} />
-          <meshStandardMaterial color="#6d5532" />
-        </mesh>
-      </Interactable>
-      <Character id="eleanor" position={[7, 0, 3.2]} />
 
       {/* ============ LIVING ROOM ============ */}
       <Lamp pos={[-5, 3.0, 5]} intensity={5} distance={10} />
@@ -344,13 +288,6 @@ export function Mansion() {
         <meshStandardMaterial color="#2c3b4a" roughness={1} />
       </mesh>
       <B p={[-9.4, 0.5, 2.6]} s={[0.6, 1.0, 1.2]} c="#3b2416" r={0.5} />
-      <Interactable id="clue:will" position={[-9.2, 1.02, 2.6]} rotation={[-Math.PI / 2, 0, Math.PI / 2 + 0.2]}>
-        <mesh>
-          <planeGeometry args={[0.32, 0.42]} />
-          <meshStandardMaterial map={willTex} roughness={0.9} side={THREE.DoubleSide} />
-        </mesh>
-        <B p={[0, 0, -0.02]} s={[0.36, 0.46, 0.02]} c="#3b2416" />
-      </Interactable>
       <Interactable id="obj:photo" position={[-5.5, 1.8, 9.86]} rotation={[0, Math.PI, 0]}>
         <B p={[0, 0, 0]} s={[0.9, 0.72, 0.05]} c="#C89B55" m={0.7} r={0.35} />
         <mesh position={[0, 0, 0.03]}>
@@ -362,7 +299,6 @@ export function Mansion() {
       <Window pos={[-9.86, 1.7, 8.4]} rotY={Math.PI / 2} w={1.2} />
       <B p={[-1, 0.8, 9.2]} s={[0.05, 1.6, 0.05]} c="#1a1a1a" />
       <Lamp pos={[-1, 1.7, 9.2]} intensity={2.5} distance={5} />
-      <Character id="victoria" position={[-3, 0, 7.5]} />
 
       {/* ============ OFFICE / LIBRARY ============ */}
       <Lamp pos={[-5, 3.0, -4]} intensity={3} distance={9} color="#e8c48a" />
@@ -382,12 +318,6 @@ export function Mansion() {
         <meshStandardMaterial color="#1f5a3a" emissive="#1f5a3a" emissiveIntensity={0.4} side={THREE.DoubleSide} />
       </mesh>
       <pointLight position={[-4.3, 1.05, -6.7]} intensity={4} distance={4} decay={1.6} color="#ffd59a" />
-      <Interactable id="clue:letter" position={[-5, 0.83, -6.6]} rotation={[-Math.PI / 2, 0, 0.15]}>
-        <mesh>
-          <planeGeometry args={[0.3, 0.4]} />
-          <meshStandardMaterial map={letterTex} roughness={0.9} />
-        </mesh>
-      </Interactable>
       <B p={[-5, 0.45, -7.8]} s={[0.55, 0.08, 0.55]} c="#2a1a12" />
       <B p={[-5, 0.85, -8.05]} s={[0.55, 0.8, 0.08]} c="#5a1e24" r={0.9} />
       {/* bookshelves */}
@@ -401,39 +331,6 @@ export function Mansion() {
       ))}
       {/* side cabinet & broken clock */}
       <B p={[-1.0, 0.5, -8.6]} s={[1.0, 1.0, 0.5]} c="#3b2416" />
-      <Interactable id="clue:clock" position={[-1.6, 0.14, -7.6]} rotation={[-Math.PI / 2 + 0.25, 0, 0.6]}>
-        <B p={[0, 0, -0.06]} s={[0.42, 0.5, 0.12]} c="#4a2a14" r={0.4} />
-        <mesh position={[0, 0.03, 0.01]}>
-          <circleGeometry args={[0.16, 24]} />
-          <meshStandardMaterial map={clockTex} roughness={0.4} />
-        </mesh>
-      </Interactable>
-      {[0, 1, 2, 3, 4].map((i) => (
-        <mesh key={i} rotation={[-Math.PI / 2, 0, i * 1.3]} position={[-1.9 + Math.cos(i * 2) * 0.35, 0.012, -7.3 + Math.sin(i * 2) * 0.3]}>
-          <circleGeometry args={[0.04 + (i % 2) * 0.02, 3]} />
-          <meshStandardMaterial color="#cfe3ff" roughness={0.05} metalness={0.6} />
-        </mesh>
-      ))}
-      <Interactable id="obj:outline" position={[-3.6, 0.015, -3.8]} rotation={[-Math.PI / 2, 0, 0.5]}>
-        <mesh>
-          <planeGeometry args={[1.9, 1.9]} />
-          <meshBasicMaterial map={outlineTex} transparent opacity={0.85} depthWrite={false} />
-        </mesh>
-        <mesh position={[0.4, 0.5, 0.002]}>
-          <circleGeometry args={[0.22, 16]} />
-          <meshStandardMaterial color="#3a0c0c" roughness={0.2} transparent opacity={0.85} />
-        </mesh>
-      </Interactable>
-      <Interactable id="obj:statue" position={[-2.7, 0.09, -3.2]} rotation={[0, 0.7, Math.PI / 2]}>
-        <mesh position={[0, 0.12, 0]}>
-          <cylinderGeometry args={[0.07, 0.09, 0.35, 10]} />
-          <meshStandardMaterial color="#7a5a2a" metalness={0.85} roughness={0.35} />
-        </mesh>
-        <mesh position={[0, 0.34, 0]}>
-          <sphereGeometry args={[0.09, 12, 10]} />
-          <meshStandardMaterial color="#7a5a2a" metalness={0.85} roughness={0.35} />
-        </mesh>
-      </Interactable>
       <Window pos={[-2.6, 1.8, -9.86]} rotY={0} />
       <Painting pos={[-0.14, 2.0, -2.5]} rotY={-Math.PI / 2} hue={40} />
 
@@ -453,23 +350,14 @@ export function Mansion() {
         ))}
       </Interactable>
       <pointLight position={[5.5, 1.8, -8.6]} color="#7fb0ff" intensity={2.5} distance={5} />
-      <Interactable id="clue:badgeLog" position={[4.3, 0.82, -9.05]}>
-        <B p={[0, 0.2, 0]} s={[0.6, 0.4, 0.06]} c="#121417" rot={[-0.25, 0, 0]} />
-        <mesh position={[0, 0.21, 0.035]} rotation={[-0.25, 0, 0]}>
-          <planeGeometry args={[0.54, 0.34]} />
-          <meshStandardMaterial map={badgeTex} emissive="#ffffff" emissiveMap={badgeTex} emissiveIntensity={1} />
-        </mesh>
-        <B p={[0.45, 0.03, 0.15]} s={[0.18, 0.04, 0.12]} c="#C89B55" m={0.6} />
-      </Interactable>
       <B p={[5.6, 0.45, -8.2]} s={[0.55, 0.08, 0.55]} c="#15171b" />
       <B p={[5.6, 0.85, -7.95]} s={[0.55, 0.8, 0.08]} c="#15171b" />
       {[-7.6, -6.9, -6.2, -5.5].map((z) => (
         <B key={z} p={[9.62, 1.0, z]} s={[0.5, 2.0, 0.66]} c="#3a4552" m={0.5} r={0.45} />
       ))}
       <Window pos={[9.86, 1.7, -3]} rotY={-Math.PI / 2} />
-      <Character id="thomas" position={[7.5, 0, -4.5]} />
 
-      <ClueMarkers />
+      <CaseContent />
     </>
   );
 }

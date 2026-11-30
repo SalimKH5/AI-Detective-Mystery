@@ -1,4 +1,4 @@
-import { SUSPECTS, type ClueId, type Emotion, type SuspectId } from '../data/mystery';
+import { getCase, type ClueId, type Emotion, type SuspectId } from '../data/mystery';
 import type { ChatMessage } from '../game/store';
 
 /** API origin: '' (same origin, dev server) or your PC via Tailscale Funnel on the deployed site. */
@@ -22,13 +22,14 @@ export interface Reply {
 
 /** Asks a suspect. Always resolves: falls back to the scripted line if the AI fails. */
 export async function ask(
+  caseId: string,
   suspectId: SuspectId,
   opts: { topicId?: string; question?: string },
   discovered: ClueId[],
   history: ChatMessage[],
   aiOnline: boolean,
 ): Promise<Reply> {
-  const suspect = SUSPECTS[suspectId];
+  const suspect = getCase(caseId).suspects.find((s) => s.id === suspectId)!;
   const topic = opts.topicId ? suspect.topics.find((t) => t.id === opts.topicId) : undefined;
   const scripted: Reply = topic
     ? { dialogue: topic.answer, emotion: topic.emotion, source: 'script' }
@@ -43,7 +44,7 @@ export async function ask(
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(25000),
       body: JSON.stringify({
-        caseId: 'last-night',
+        caseId,
         suspectId,
         topicId: opts.topicId,
         question: opts.question,

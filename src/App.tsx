@@ -1,7 +1,7 @@
 import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
-import { validateMystery } from './data/mystery';
+import { validateAllCases } from './data/mystery';
 import { setRainEnabled, setSoundEnabled } from './audio/sound';
 import { setKokoroAvailable, setVoiceEnabled } from './audio/voice';
 import { useNarrator, VoiceSubtitles } from './components/Narrator';
@@ -10,7 +10,8 @@ import { Mansion } from './game/Mansion';
 import { Player } from './game/Player';
 import { useGame } from './game/store';
 import { HUD } from './components/HUD';
-import { AccusePanel, DialoguePanel, EndingScreen, IntroScreen, InventoryPanel, TitleScreen } from './components/Panels';
+import { AccusePanel, CaseSelect, DialoguePanel, EndingScreen, IntroScreen, InventoryPanel, TitleScreen } from './components/Panels';
+import { TouchControls } from './components/TouchControls';
 
 if (import.meta.env.DEV) (window as unknown as { __game: typeof useGame }).__game = useGame;
 
@@ -40,13 +41,14 @@ export default function App() {
   const runId = useGame((s) => s.runId);
   const soundOn = useGame((s) => s.soundOn);
   const voiceOn = useGame((s) => s.voiceOn);
+  const touch = useGame((s) => s.touch);
   const rainOn = useGame((s) => s.rainOn);
   useNarrator();
   useEffect(() => setRainEnabled(rainOn), [rainOn]);
   useEffect(() => setVoiceEnabled(soundOn && voiceOn), [soundOn, voiceOn]);
 
   useEffect(() => {
-    const errors = validateMystery();
+    const errors = validateAllCases();
     if (errors.length) console.error('[mystery] validation failed', errors);
     setSoundEnabled(soundOn);
     const refresh = () =>
@@ -62,7 +64,7 @@ export default function App() {
   }, []);
 
   return (
-    <div className={`app phase-${phase}`}>
+    <div className={`app phase-${phase} ${touch ? 'is-touch' : ''}`}>
       <SceneBoundary>
         <Canvas
           className="scene"
@@ -85,11 +87,14 @@ export default function App() {
       </SceneBoundary>
       <div className="vignette" />
       <HUD />
+      {touch && <TouchControls />}
+      <div className="portrait-warning">↻ Tournez votre téléphone pour plus de confort</div>
       <VoiceSubtitles />
       {phase === 'playing' && panel === 'inventory' && <InventoryPanel />}
       {phase === 'playing' && panel === 'dialogue' && <DialoguePanel />}
       {phase === 'playing' && panel === 'accuse' && <AccusePanel />}
       {phase === 'title' && <TitleScreen />}
+      {phase === 'cases' && <CaseSelect />}
       {phase === 'intro' && <IntroScreen />}
       {phase === 'ended' && <EndingScreen />}
     </div>

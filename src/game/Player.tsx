@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { sfx } from '../audio/sound';
 import { askAria } from '../components/Narrator';
-import { controlsApi, interactTargets, occluders, player } from './registry';
+import { controlsApi, interactTargets, occluders, player, touchInput } from './registry';
 import { useGame } from './store';
-import { COLLIDERS, INTERACTABLES } from './world';
+import { COLLIDERS, DYNAMIC_COLLIDERS, interactablesFor } from './world';
+import { activeCase } from './store';
 
 const EYE = 1.65;
 const RADIUS = 0.32;
@@ -15,9 +16,10 @@ const RUN = 6.0;
 const REACH = 3.2;
 
 function collides(x: number, z: number) {
-  for (const b of COLLIDERS) {
-    if (x + RADIUS > b.minX && x - RADIUS < b.maxX && z + RADIUS > b.minZ && z - RADIUS < b.maxZ) return true;
-  }
+  for (const list of [COLLIDERS, DYNAMIC_COLLIDERS])
+    for (const b of list) {
+      if (x + RADIUS > b.minX && x - RADIUS < b.maxX && z + RADIUS > b.minZ && z - RADIUS < b.maxZ) return true;
+    }
   return false;
 }
 
@@ -25,7 +27,7 @@ function collides(x: number, z: number) {
 export function interact() {
   const s = useGame.getState();
   if (!s.targetId || s.panel || s.phase !== 'playing') return;
-  const it = INTERACTABLES[s.targetId];
+  const it = interactablesFor(activeCase())[s.targetId];
   if (!it) return;
   if (it.type === 'clue' && it.clueId) {
     if (s.collect(it.clueId)) sfx.discover();
@@ -65,7 +67,15 @@ export function Player() {
     };
     controls.addEventListener('lock', onLock);
     controls.addEventListener('unlock', onUnlock);
-    controlsApi.lock = () => {
+    const touch = useGame.getState().touch;
+    if (touch) {
+      // No pointer lock on touch screens: "locked" simply means the on-screen controls are active.
+      controlsApi.lock = () => useGame.getState().set({ locked: true });
+      controlsApi.unlock = () => {
+        touchInput.mx = touchInput.my = touchInput.lookDX = touchInput.lookDY = 0;
+        useGame.getState().set({ locked: false });
+      };
+    } else controlsApi.lock = () => {
       try {
         const p = gl.domElement.requestPointerLock() as unknown as Promise<void> | undefined;
         p?.catch?.(() => {});
@@ -110,11 +120,11 @@ export function Player() {
     };
     const onMouse = (e: MouseEvent) => {
       const s = useGame.getState();
-      if (e.button === 0 && s.locked && !s.panel && s.phase === 'playing') interact();
+      if (e.button === 0 && !s.touch && s.locked && !s.panel && s.phase === 'playing') interact();
     };
     const onCanvasClick = () => {
       const s = useGame.getState();
-      if (!s.locked && !s.panel && s.phase === 'playing') controlsApi.lock();
+      if (!s.touch && !s.locked && !s.panel && s.phase === 'playing') controlsApi.lock();
     };
     const onBlur = () => (keys.current = {});
     window.addEventListener('keydown', onDown);
@@ -137,6 +147,7 @@ export function Player() {
   const fwd = useRef(new THREE.Vector3());
   const right = useRef(new THREE.Vector3());
   const center = useRef(new THREE.Vector2(0, 0));
+  const euler = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
 
   useFrame((_, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -144,15 +155,27 @@ export function Player() {
     const k = keys.current;
     let moving = false;
     if (s.locked && !s.panel && s.phase === 'playing') {
-      const f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
-      const r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+      if (s.touch && (touchInput.lookDX || touchInput.lookDY)) {
+        euler.current.setFromQuaternion(camera.quaternion, 'YXZ');
+        euler.current.y -= touchInput.lookDX * 0.0055;
+        euler.current.x = Math.max(-1.35, Math.min(1.35, euler.current.x - touchInput.lookDY * 0.0045));
+        camera.quaternion.setFromEuler(euler.current);
+        touchInput.lookDX = touchInput.lookDY = 0;
+      }
+      let f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0);
+      let r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0);
+      if (s.touch && (touchInput.mx || touchInput.my)) {
+        f = -touchInput.my;
+        r = touchInput.mx;
+      }
+      const analog = Math.min(1, Math.hypot(f, r));
       if (f || r) {
         camera.getWorldDirection(fwd.current);
         fwd.current.y = 0;
         fwd.current.normalize();
         right.current.crossVectors(fwd.current, camera.up).normalize();
         const v = fwd.current.multiplyScalar(f).add(right.current.multiplyScalar(r)).normalize();
-        const sp = (k.ShiftLeft || k.ShiftRight ? RUN : SPEED) * dt;
+        const sp = (k.ShiftLeft || k.ShiftRight ? RUN : SPEED) * dt * (s.touch ? Math.max(0.35, analog) : 1);
         const nx = camera.position.x + v.x * sp;
         if (!collides(nx, camera.position.z)) camera.position.x = nx;
         const nz = camera.position.z + v.z * sp;

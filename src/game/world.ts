@@ -1,8 +1,7 @@
 // Mansion layout (meters). 2×2 grid of rooms, 10×10 each.
 //   Office   (x -10..0, z -10..0)   |  Security (x 0..10, z -10..0)
 //   Living   (x -10..0, z 0..10)    |  Hall     (x 0..10, z 0..10)  ← spawn
-import type { ClueId, RoomId, SuspectId } from '../data/mystery';
-import { CLUES } from '../data/mystery';
+import type { CaseData, ClueId, RoomId, SlotId, SpotId, SuspectId } from '../data/mystery';
 
 export const WALL_H = 3.4;
 export const WALL_T = 0.24;
@@ -80,10 +79,36 @@ for (const w of WALL_DEFS) {
   }
 }
 
+/** Per-case colliders (suspects), replaced when the case changes. */
+export const DYNAMIC_COLLIDERS: Box[] = [];
+
 /** Furniture colliders are registered by the scene (center + footprint). */
 export function addCollider(x: number, z: number, w: number, d: number) {
   COLLIDERS.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2 });
 }
+
+// ---- Case placement -----------------------------------------------------
+/** Fixed spots where clue props are placed (y = surface height). */
+export const SPOTS: Record<SpotId, { pos: [number, number, number]; rotY?: number; surface: 'floor' | 'table' | 'wall' }> = {
+  'office-desk': { pos: [-5, 0.83, -6.6], surface: 'table' },
+  'office-floor': { pos: [-1.6, 0, -7.6], surface: 'floor' },
+  'security-desk': { pos: [4.3, 0.82, -9.05], surface: 'table' },
+  'security-floor': { pos: [5.6, 0, -6.2], surface: 'floor' },
+  'hall-stand': { pos: [1.0, 0.6, 8.6], surface: 'table' },
+  'hall-console': { pos: [9.5, 0.91, 4.4], surface: 'table' },
+  'hall-wall': { pos: [9.86, 1.9, 7.7], rotY: -Math.PI / 2, surface: 'wall' },
+  'living-secretary': { pos: [-9.2, 1.02, 2.6], surface: 'table' },
+  'living-table': { pos: [-7.2, 0.39, 5.0], surface: 'table' },
+  'living-fireplace': { pos: [-8.75, 0, 6.6], surface: 'floor' },
+};
+
+/** Where suspects wait (x, z). */
+export const SLOTS: Record<SlotId, [number, number]> = {
+  hall: [7, 3.2],
+  living: [-3, 7.5],
+  security: [7.5, -4.5],
+  office: [-7.2, -2.6],
+};
 
 // ---- Interactables -------------------------------------------------------
 export type InteractType = 'clue' | 'suspect' | 'door' | 'object';
@@ -99,118 +124,103 @@ export interface Interactable {
   flavor?: string; // text shown when inspecting a non-clue object
 }
 
-const clue = (id: ClueId, verb = 'examiner'): Interactable => ({
-  id: `clue:${id}`,
-  title: CLUES[id].name,
-  description: CLUES[id].short,
-  interactionLabel: verb,
-  type: 'clue',
-  clueId: id,
-});
+const BASE_OBJECTS: Interactable[] = [
+  {
+    id: 'obj:desk',
+    title: 'Bureau en acajou',
+    description: 'Un bureau massif. Des documents y sont éparpillés.',
+    interactionLabel: 'fouiller',
+    type: 'object',
+    flavor: 'Des dossiers, un agenda, un stylo-plume. Rien d’autre ne semble avoir été dérangé.',
+  },
+  {
+    id: 'obj:photo',
+    title: 'Photographie encadrée',
+    description: 'Un cliché pris lors d’une réception.',
+    interactionLabel: 'regarder',
+    type: 'object',
+    flavor: 'Des visages souriants, une époque plus heureuse.',
+  },
+  {
+    id: 'obj:fireplace',
+    title: 'Cheminée',
+    description: 'Le feu crépite encore.',
+    interactionLabel: 'examiner',
+    type: 'object',
+    flavor: 'Des cendres de bûches, rien d’autre. Personne n’a tenté de détruire des documents ici.',
+  },
+  {
+    id: 'obj:monitors',
+    title: 'Écrans de surveillance',
+    description: 'Six caméras couvrent le manoir.',
+    interactionLabel: 'regarder',
+    type: 'object',
+    flavor: 'Les caméras tournent normalement. Le registre est consultable sur le terminal du bureau.',
+  },
+  {
+    id: 'door:front',
+    title: 'Porte d’entrée',
+    description: 'Gardée par la police. Personne ne sort.',
+    interactionLabel: 'ouvrir',
+    type: 'door',
+    flavor: 'Un agent en faction secoue la tête : « Personne ne quitte le manoir avant la fin de votre enquête, inspecteur. »',
+  },
+  {
+    id: 'obj:bookshelf',
+    title: 'Bibliothèque',
+    description: 'Des rangées de livres reliés de cuir.',
+    interactionLabel: 'parcourir',
+    type: 'object',
+    flavor: 'Droit des affaires, histoire de l’art, et un vieux roman policier corné.',
+  },
+];
 
-export const INTERACTABLES: Record<string, Interactable> = Object.fromEntries(
-  [
-    clue('clock'),
-    clue('letter', 'lire'),
-    clue('badgeLog', 'consulter'),
-    clue('umbrella'),
-    clue('will', 'lire'),
-    {
-      id: 'suspect:victoria',
-      title: 'Victoria Blackwood',
-      description: 'L’épouse. Élégante, glaciale, elle observe la pluie.',
+const cache = new Map<string, Record<string, Interactable>>();
+
+/** All interactables for a case: its clues, suspects, crime scene, and the mansion's objects. */
+export function interactablesFor(c: CaseData): Record<string, Interactable> {
+  const hit = cache.get(c.id);
+  if (hit) return hit;
+  const list: Interactable[] = [
+    ...c.clues.map<Interactable>((x) => ({
+      id: `clue:${x.id}`,
+      title: x.name,
+      description: x.short,
+      interactionLabel: x.prop.kind === 'paper' ? 'lire' : x.prop.kind === 'screen' ? 'consulter' : 'examiner',
+      type: 'clue',
+      clueId: x.id,
+    })),
+    ...c.suspects.map<Interactable>((s) => ({
+      id: `suspect:${s.id}`,
+      title: s.name,
+      description: `${s.role}. ${s.personality.split('.')[0]}.`,
       interactionLabel: 'interroger',
       type: 'suspect',
-      suspectId: 'victoria',
-    },
-    {
-      id: 'suspect:thomas',
-      title: 'Thomas Reed',
-      description: 'Le garde de sécurité. Il ne quitte pas ses écrans des yeux.',
-      interactionLabel: 'interroger',
-      type: 'suspect',
-      suspectId: 'thomas',
-    },
-    {
-      id: 'suspect:eleanor',
-      title: 'Eleanor Hayes',
-      description: 'L’assistante. Calme, manteau encore sur les épaules.',
-      interactionLabel: 'interroger',
-      type: 'suspect',
-      suspectId: 'eleanor',
-    },
-    {
-      id: 'obj:desk',
-      title: 'Bureau d’Edward',
-      description: 'Un bureau en acajou. Des documents y sont éparpillés.',
-      interactionLabel: 'fouiller',
-      type: 'object',
-      flavor: 'Relevés bancaires, agenda, stylo-plume renversé. Une feuille manuscrite attire votre œil sur le sous-main.',
-    },
-    {
-      id: 'obj:statue',
-      title: 'Statuette en bronze',
-      description: 'L’arme du crime, laissée au sol par la police scientifique.',
-      interactionLabel: 'examiner',
-      type: 'object',
-      flavor: 'Lourde, tachée de sang. Essuyée à la hâte : aucune empreinte exploitable. Quiconque l’a utilisée connaissait le bureau.',
-    },
+      suspectId: s.id,
+    })),
     {
       id: 'obj:outline',
       title: 'Silhouette à la craie',
-      description: 'L’endroit où Edward a été retrouvé.',
+      description: 'L’endroit où la victime a été retrouvée.',
       interactionLabel: 'examiner',
       type: 'object',
-      flavor: 'Edward est tombé face à la porte : il connaissait son agresseur et ne s’est pas méfié.',
+      flavor: c.crimeScene.outlineFlavor,
     },
-    {
-      id: 'obj:photo',
-      title: 'Photographie de famille',
-      description: 'Edward, Victoria et une jeune femme en retrait.',
-      interactionLabel: 'regarder',
-      type: 'object',
-      flavor: 'Gala de charité, il y a cinq ans. La jeune femme en retrait, carnet à la main : Eleanor, à ses débuts.',
-    },
-    {
-      id: 'obj:fireplace',
-      title: 'Cheminée',
-      description: 'Le feu crépite encore. Rien n’y a été brûlé.',
-      interactionLabel: 'examiner',
-      type: 'object',
-      flavor: 'Des cendres de bûches, rien d’autre. Personne n’a tenté de détruire des documents ici.',
-    },
-    {
-      id: 'obj:monitors',
-      title: 'Écrans de surveillance',
-      description: 'Six caméras. L’écran du bureau est noir.',
-      interactionLabel: 'regarder',
-      type: 'object',
-      flavor: 'CAM 04 — BUREAU : « SIGNAL DÉSACTIVÉ ». Les autres caméras tournent normalement. Le journal des badges est sur le terminal.',
-    },
-    {
-      id: 'door:front',
-      title: 'Porte d’entrée',
-      description: 'Gardée par la police. Personne ne sort.',
-      interactionLabel: 'ouvrir',
-      type: 'door',
-      flavor: 'Un agent en faction secoue la tête : « Personne ne quitte le manoir avant la fin de votre enquête, inspecteur. »',
-    },
-    {
-      id: 'obj:bookshelf',
-      title: 'Bibliothèque',
-      description: 'Des rangées de livres reliés de cuir.',
-      interactionLabel: 'parcourir',
-      type: 'object',
-      flavor: 'Droit des affaires, fiscalité offshore, et un vieux roman policier corné. Edward lisait plus qu’il ne le laissait paraître.',
-    },
-  ].map((i) => [i.id, i as Interactable]),
-);
-
-/** Uncollected clue markers + objective helpers. */
-export const CLUE_POSITIONS: Record<ClueId, [number, number, number]> = {
-  clock: [-1.6, 0.25, -7.6],
-  letter: [-5, 0.95, -6.4],
-  badgeLog: [5, 1.05, -8.9],
-  umbrella: [1.0, 0.6, 8.6],
-  will: [-9.2, 1.1, 2.6],
-};
+    ...(c.crimeScene.weapon
+      ? [
+          {
+            id: 'obj:weapon',
+            title: c.crimeScene.weapon.title,
+            description: c.crimeScene.weapon.description,
+            interactionLabel: 'examiner',
+            type: 'object' as const,
+            flavor: c.crimeScene.weapon.flavor,
+          },
+        ]
+      : []),
+    ...BASE_OBJECTS.map((o) => ({ ...o, ...(c.objects?.[o.id] || {}) })),
+  ];
+  const map = Object.fromEntries(list.map((i) => [i.id, i]));
+  cache.set(c.id, map);
+  return map;
+}

@@ -4,7 +4,7 @@
 //  - Without Kokoro (or if a request fails), the browser's speech synthesis is used instead.
 // Every spoken line is also shown as a subtitle (sound is never the only channel).
 import type { CaseData } from '../data/mystery';
-import { duckAmbience } from './sound';
+import { audioGraph, duckAmbience } from './sound';
 import { API_BASE } from '../services/api';
 import { speech } from '../game/registry';
 
@@ -45,7 +45,7 @@ interface Item {
   speaker: Speaker;
   text: string;
   parts: string[];
-  audio?: Promise<string | null>; // Kokoro blob URL
+  audio?: Promise<ArrayBuffer | null>; // Kokoro MP3 bytes
 }
 
 let voices: SpeechSynthesisVoice[] = [];
@@ -57,7 +57,8 @@ let current: { speaker: Speaker; text: string } | null = null;
 let busy = false;
 let gen = 0; // bumps on stop so late events from cancelled playback are ignored
 let audioEl: HTMLAudioElement | null = null;
-const ttsCache = new Map<string, Promise<string | null>>();
+let bufferSrc: AudioBufferSourceNode | null = null;
+const ttsCache = new Map<string, Promise<ArrayBuffer | null>>();
 
 const synth = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
 
@@ -110,7 +111,7 @@ function split(text: string) {
 }
 
 /** Fetch Kokoro audio for a line (cached). Resolves null on any failure → browser fallback. */
-function kokoroAudio(text: string, voice: string, speed: number): Promise<string | null> {
+function kokoroAudio(text: string, voice: string, speed: number): Promise<ArrayBuffer | null> {
   const key = `${voice}|${speed}|${text}`;
   const hit = ttsCache.get(key);
   if (hit) return hit;
@@ -122,12 +123,12 @@ function kokoroAudio(text: string, voice: string, speed: number): Promise<string
   })
     .then(async (r) => {
       if (!r.ok || !(r.headers.get('content-type') || '').startsWith('audio')) return null;
-      return URL.createObjectURL(await r.blob());
+      return r.arrayBuffer();
     })
     .catch(() => null)
-    .then((url) => {
-      if (!url) ttsCache.delete(key); // retry later
-      return url;
+    .then((buf) => {
+      if (!buf) ttsCache.delete(key); // retry later
+      return buf;
     });
   ttsCache.set(key, p);
   return p;
@@ -171,15 +172,37 @@ async function next() {
   duckAmbience(true);
 
   if (item.audio) {
-    const url = await item.audio;
+    const bytes = await item.audio;
     if (g !== gen) return;
-    if (url) {
-      audioEl = new Audio(url);
-      audioEl.volume = 1;
-      audioEl.onended = () => finishItem(g);
-      audioEl.onerror = () => speakBrowser(item, g);
-      audioEl.play().catch(() => speakBrowser(item, g));
-      return;
+    if (bytes) {
+      // Preferred: play through the game's WebAudio graph. It was unlocked by the player's first
+      // tap/click, so mobile autoplay rules can't block it (an <audio> element started after a
+      // network wait is often refused on phones, which caused the robotic fallback).
+      const graph = audioGraph();
+      if (graph) {
+        try {
+          if (graph.ctx.state !== 'running') await graph.ctx.resume();
+          const buffer = await graph.ctx.decodeAudioData(bytes.slice(0));
+          if (g !== gen) return;
+          bufferSrc = graph.ctx.createBufferSource();
+          bufferSrc.buffer = buffer;
+          bufferSrc.connect(graph.master);
+          bufferSrc.onended = () => finishItem(g);
+          bufferSrc.start();
+          return;
+        } catch {
+          /* fall through to <audio> */
+        }
+      }
+      try {
+        audioEl = new Audio(URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' })));
+        audioEl.onended = () => finishItem(g);
+        audioEl.onerror = () => speakBrowser(item, g);
+        await audioEl.play();
+        return;
+      } catch {
+        /* last resort: browser voice */
+      }
     }
   }
   speakBrowser(item, g);
@@ -219,6 +242,15 @@ export function stopVoice(speaker?: Speaker) {
   gen++;
   busy = false;
   synth?.cancel();
+  if (bufferSrc) {
+    bufferSrc.onended = null;
+    try {
+      bufferSrc.stop();
+    } catch {
+      /* already stopped */
+    }
+    bufferSrc = null;
+  }
   if (audioEl) {
     audioEl.onended = null;
     audioEl.onerror = null;

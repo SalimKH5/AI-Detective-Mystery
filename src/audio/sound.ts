@@ -79,6 +79,11 @@ export function initAudio() {
 }
 
 /** Lower the rain while a voice is speaking (radio-style ducking). */
+/** The unlocked audio graph, for voice playback (null until the first user gesture). */
+export function audioGraph() {
+  return ctx && master ? { ctx, master } : null;
+}
+
 export function duckAmbience(on: boolean) {
   if (rainGain && ctx) rainGain.gain.setTargetAtTime(on ? RAIN_LEVEL * 0.35 : RAIN_LEVEL, ctx.currentTime, 0.25);
 }

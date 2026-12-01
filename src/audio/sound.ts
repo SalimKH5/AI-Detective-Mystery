@@ -72,16 +72,7 @@ export function initAudio() {
     lfo.connect(lfoGain).connect(rainGain.gain);
     lfo.start();
 
-    // Mansion ambience: an audible low hum (110 Hz + fifth), quiet.
-    for (const [f, v] of [[110, 0.03], [165, 0.015]] as const) {
-      const o = ctx.createOscillator();
-      o.type = 'triangle';
-      o.frequency.value = f;
-      const g = ctx.createGain();
-      g.gain.value = v;
-      o.connect(g).connect(master);
-      o.start();
-    }
+    // (No constant tonal hum: a 110/165 Hz drone read as an electrical "zzz" buzz.)
   } catch {
     ctx = null; // audio is optional
   }

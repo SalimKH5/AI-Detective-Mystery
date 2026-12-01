@@ -44,6 +44,28 @@ cp .env.example .env         # optional, to change the URL/model
 
 API (dev server): `GET /api/health`, `POST /api/game/start`, `POST /api/dialogue`.
 
+## 3D art & asset credits
+
+Most of the mansion is modelled in code (`src/game/art/`):
+- **Architecture:** wainscot panelling, mouldings, stepped Art Deco door casings, pilasters, and windows with velvet drapes (instanced).
+- **Furniture:** desk, console, cabinets, bookcases, fireplace, lamps and more.
+- **Generated textures:** chevron parquet, Art Deco marble, damask wallpaper and Persian-style carpets.
+- **Characters:** the suspects are procedural human figures with faces, hands, period clothing and hair.
+
+These models come from [Poly Haven](https://polyhaven.com) under **CC0** (public domain, no attribution required). They were optimized with gltf-transform and their textures reduced to 512 px:
+
+| File (`public/models/`) | Poly Haven asset | Where it's used |
+|---|---|---|
+| Chandelier_02.glb | Chandelier 02 | Hall, living room, office |
+| sofa_03.glb | Sofa 03 | Living room |
+| ArmChair_01.glb | Arm Chair 01 | Living room (×2) |
+| GreenChair_01.glb | Green Chair 01 | Office desk chair |
+| ornate_mirror_01.glb | Ornate Mirror 01 | Hall, above the console |
+| fancy_picture_frame_01.glb | Fancy Picture Frame 01 | Paintings |
+| vintage_grandfather_clock_01.glb | Vintage Grandfather Clock 01 | Hall |
+
+If a model fails to load, a procedural stand-in is shown instead, so the game keeps working.
+
 ## Cases (levels)
 
 Three handcrafted cases in the same mansion. Solving one unlocks the next. Progress and best scores are saved in `localStorage`.

@@ -92,8 +92,8 @@ export async function handleApi(req: IncomingMessage, res: ServerResponse, opts:
       const errors = validateAllCases();
       res.end(JSON.stringify({ cases: CASES.map((c) => c.id), valid: errors.length === 0, errors }));
     } else if (url === '/api/tts' && req.method === 'POST') {
-      const { text } = JSON.parse((await readBody(req)) || '{}');
-      const mp3 = await kokoroSpeech(text);
+      const { text, voice, speed } = JSON.parse((await readBody(req)) || '{}');
+      const mp3 = await kokoroSpeech(text, voice, speed);
       if (!mp3) {
         res.statusCode = 503;
         res.end(JSON.stringify({ error: 'kokoro-unavailable' }));

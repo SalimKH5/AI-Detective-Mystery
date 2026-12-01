@@ -7,14 +7,40 @@ import { FrontDoor, Porch } from './Entrance';
 import { Interactable } from './Interactable';
 import { lightning, occluders } from './registry';
 import { useGame } from './store';
-import { checkerTexture, paintingTexture, photoTexture, rainTexture, screenTexture, woodTexture } from './textures';
-import { addCollider, DOORWAYS, LINTELS, ROOMS, WALL_H, WALLS } from './world';
+import { paintingTexture, photoTexture, screenTexture } from './textures';
+import { addCollider, LINTELS, ROOMS, WALL_H, WALLS } from './world';
+import { CeilingRose, DecoWindow, DoorCasings, Pilaster, Wainscoting } from './art/Architecture';
+import {
+  BankersLamp,
+  Bookcase,
+  Bx,
+  CoatStand,
+  CoffeeTable,
+  DecoConsole,
+  DecoTableLamp,
+  EnamelPendant,
+  FanSconce,
+  FloorLamp,
+  Lathe,
+  Lockers,
+  MahoganyDesk,
+  MarbleFireplace,
+  PedestalVase,
+  Secretary,
+  SideCabinet,
+  Telephone,
+  UmbrellaStand,
+} from './art/Furniture';
+import { MAT } from './art/materials';
+import { Model, MODELS } from './art/Models';
+import { carpet, damask, decoMarble, parquet, slateTiles } from './art/textures';
 
-// Furniture colliders (registered once at module load).
+// Furniture colliders (registered once at module load). Unchanged footprints keep gameplay identical.
 [
   [9.55, 5, 0.6, 1.9], // hall console
   [1.0, 8.6, 0.5, 0.5], // umbrella stand
-  [9, 9, 0.5, 0.5], // coat rack
+  [9, 9, 0.5, 0.5], // coat stand
+  [9.5, 1.3, 0.55, 0.7], // grandfather clock
   [-9.6, 5, 0.8, 2.4], // fireplace
   [-5.4, 5, 1.1, 2.5], // sofa
   [-7.2, 5, 0.9, 1.5], // coffee table
@@ -30,7 +56,7 @@ import { addCollider, DOORWAYS, LINTELS, ROOMS, WALL_H, WALLS } from './world';
   [2.5, 4.5, 0.9, 0.9], // hall pedestal
 ].forEach(([x, z, w, d]) => addCollider(x, z, w, d));
 
-/** Simple box helper. */
+/** Simple box helper (kept for case props and the entrance). */
 export function B({
   p,
   s,
@@ -59,9 +85,26 @@ export function B({
 }
 
 function Structure() {
-  const checker = useMemo(checkerTexture, []);
-  const wood1 = useMemo(() => woodTexture('a', '#3a281d'), []);
-  const wood2 = useMemo(() => woodTexture('b', '#2c2018'), []);
+  const floors = useMemo(
+    () => ({
+      hall: { map: decoMarble(5), roughness: 0.18, metalness: 0.05 },
+      living: { ...parquet('living', [118, 64, 38], 7), roughness: 0.6 },
+      office: { ...parquet('office', [92, 48, 28], 7), roughness: 0.55 },
+      security: { map: slateTiles(7), roughness: 0.45 },
+    }),
+    [],
+  );
+  // Wallpaper repeats with the real length of each wall so the pattern keeps its scale.
+  const wallMats = useMemo(() => {
+    const base = damask('wall', '#232733', 'rgba(200,155,85,0.16)');
+    const mk = (len: number) => {
+      const t = base.clone();
+      t.needsUpdate = true;
+      t.repeat.set(Math.max(0.5, len / 2.2), WALL_H / 1.6);
+      return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 });
+    };
+    return [...WALLS, ...LINTELS].map((w) => mk(Math.max(w.size[0], w.size[2])));
+  }, []);
   const wallRefs = useRef<THREE.Group>(null);
 
   useEffect(() => {
@@ -72,107 +115,92 @@ function Structure() {
 
   return (
     <>
-      {ROOMS.map((r) => (
-        <mesh key={r.id} rotation={[-Math.PI / 2, 0, 0]} position={[(r.x[0] + r.x[1]) / 2, 0, (r.z[0] + r.z[1]) / 2]}>
-          <planeGeometry args={[10, 10]} />
-          <meshStandardMaterial
-            color={r.id === 'hall' ? '#ffffff' : r.id === 'security' ? r.floor : '#ffffff'}
-            map={r.id === 'hall' ? checker : r.id === 'living' ? wood1 : r.id === 'office' ? wood2 : undefined}
-            roughness={r.id === 'hall' ? 0.35 : 0.8}
-          />
-        </mesh>
-      ))}
-      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, WALL_H, 0]}>
+      {ROOMS.map((r) => {
+        const f = floors[r.id];
+        return (
+          <mesh key={r.id} rotation={[-Math.PI / 2, 0, 0]} position={[(r.x[0] + r.x[1]) / 2, 0, (r.z[0] + r.z[1]) / 2]}>
+            <planeGeometry args={[10, 10]} />
+            <meshStandardMaterial {...f} />
+          </mesh>
+        );
+      })}
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, WALL_H, 0]} material={MAT.plasterCeiling()}>
         <planeGeometry args={[20, 20]} />
-        <meshStandardMaterial color="#141519" roughness={1} />
       </mesh>
       <group ref={wallRefs}>
         {WALLS.map((w, i) => (
-          <mesh key={i} position={w.pos}>
+          <mesh key={i} position={w.pos} material={wallMats[i]}>
             <boxGeometry args={w.size} />
-            <meshStandardMaterial color={w.exterior ? '#4a4450' : '#55505c'} roughness={0.9} />
           </mesh>
         ))}
         {LINTELS.map((w, i) => (
-          <mesh key={'l' + i} position={w.pos}>
+          <mesh key={'l' + i} position={w.pos} material={wallMats[WALLS.length + i]}>
             <boxGeometry args={w.size} />
-            <meshStandardMaterial color="#2a2027" roughness={0.8} />
           </mesh>
         ))}
       </group>
-      {/* wainscot strips along walls for depth */}
-      {WALLS.map((w, i) => (
-        <mesh key={'b' + i} position={[w.pos[0], 0.5, w.pos[2]]}>
-          <boxGeometry args={[w.size[0] + (w.size[0] < 1 ? 0.06 : 0), 1, w.size[2] + (w.size[2] < 1 ? 0.06 : 0)]} />
-          <meshStandardMaterial color="#1e1719" roughness={0.6} />
-        </mesh>
-      ))}
-      {/* door frames */}
-      {DOORWAYS.map((d, i) => (
-        <group key={'d' + i} position={d.pos} rotation={[0, d.axis === 'x' ? 0 : Math.PI / 2, 0]}>
-          {[-0.95, 0.95].map((x) => (
-            <B key={x} p={[x, 1.25, 0]} s={[0.12, 2.5, 0.34]} c="#5a3d26" r={0.5} />
-          ))}
-          <B p={[0, 2.55, 0]} s={[2.0, 0.14, 0.34]} c="#5a3d26" r={0.5} />
-        </group>
-      ))}
+      <Wainscoting />
+      <DoorCasings />
     </>
   );
 }
 
-function Window({ pos, rotY, w = 1.6, h = 1.9 }: { pos: [number, number, number]; rotY: number; w?: number; h?: number }) {
-  const tex = useMemo(() => {
-    const t = rainTexture().clone();
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.needsUpdate = true;
-    return t;
-  }, []);
-  const mat = useRef<THREE.MeshStandardMaterial>(null);
-  useFrame((_, dt) => {
-    tex.offset.y += dt * 1.6;
-    if (mat.current) mat.current.emissiveIntensity = 0.55 + lightning.value * 3;
-  });
+/** Rug lying on the floor (texture has its own border and alpha fringes). */
+function Rug({ pos, w, d, rotY = 0, colors }: { pos: [number, number]; w: number; d: number; rotY?: number; colors?: [string, string, string] }) {
+  const tex = useMemo(() => carpet(`${pos.join('_')}`, w, d, ...(colors ?? [])), [pos, w, d, colors]);
   return (
-    <group position={pos} rotation={[0, rotY, 0]}>
-      <mesh>
-        <planeGeometry args={[w, h]} />
-        <meshStandardMaterial ref={mat} map={tex} emissive="#4f7aa6" emissiveMap={tex} emissiveIntensity={0.6} roughness={0.1} />
-      </mesh>
-      <B p={[0, 0, 0.03]} s={[0.06, h, 0.06]} c="#1c1512" />
-      <B p={[0, 0.15, 0.03]} s={[w, 0.06, 0.06]} c="#1c1512" />
-      <B p={[0, h / 2 + 0.06, 0.04]} s={[w + 0.24, 0.12, 0.1]} c="#1c1512" />
-      <B p={[0, -h / 2 - 0.06, 0.06]} s={[w + 0.24, 0.12, 0.18]} c="#1c1512" />
-      <B p={[-w / 2 - 0.06, 0, 0.04]} s={[0.12, h, 0.1]} c="#1c1512" />
-      <B p={[w / 2 + 0.06, 0, 0.04]} s={[0.12, h, 0.1]} c="#1c1512" />
-      {/* curtains */}
-      <B p={[-w / 2 - 0.35, 0.05, 0.12]} s={[0.4, h + 0.6, 0.06]} c="#4a1f26" r={0.95} />
-      <B p={[w / 2 + 0.35, 0.05, 0.12]} s={[0.4, h + 0.6, 0.06]} c="#4a1f26" r={0.95} />
+    <mesh rotation={[-Math.PI / 2, 0, rotY]} position={[pos[0], 0.012, pos[1]]}>
+      <planeGeometry args={[w, d]} />
+      <meshStandardMaterial map={tex} transparent alphaTest={0.4} roughness={0.95} polygonOffset polygonOffsetFactor={-2} />
+    </mesh>
+  );
+}
+
+/** Light source without a visible bulb (fixtures provide the visuals). */
+function RoomLight({ pos, color = '#ffcf8a', intensity = 6, distance = 9 }: { pos: [number, number, number]; color?: string; intensity?: number; distance?: number }) {
+  return <pointLight position={pos} color={color} intensity={intensity * 3} distance={distance * 1.3} decay={1.4} />;
+}
+
+/** Brass chandelier (Poly Haven CC0) hanging from a ceiling rose, with its light. */
+function Chandelier({ x, z, intensity, distance }: { x: number; z: number; intensity: number; distance: number }) {
+  const s = 1.25;
+  return (
+    <group>
+      <CeilingRose pos={[x, WALL_H, z]} />
+      <Model
+        name={MODELS.chandelier}
+        position={[x, WALL_H - 0.91 * s, z]}
+        scale={s}
+        fallback={
+          <mesh position={[0, 0.5, 0]} material={MAT.glassFrosted()}>
+            <sphereGeometry args={[0.15, 16, 12]} />
+          </mesh>
+        }
+      />
+      <RoomLight pos={[x, WALL_H - 0.75, z]} intensity={intensity} distance={distance} />
     </group>
   );
 }
 
-function Painting({ pos, rotY, hue, w = 1.3, h = 1 }: { pos: [number, number, number]; rotY: number; hue: number; w?: number; h?: number }) {
+/** Painting in a gilt frame (Poly Haven CC0 frame) — procedural frame as fallback. */
+function FramedPainting({ pos, rotY, hue, scale = 2 }: { pos: [number, number, number]; rotY: number; hue: number; scale?: number }) {
   const tex = useMemo(() => paintingTexture(String(hue), hue), [hue]);
   return (
-    <group position={pos} rotation={[0, rotY, 0]}>
-      <B p={[0, 0, 0]} s={[w + 0.16, h + 0.16, 0.05]} c="#8a6a35" m={0.6} r={0.4} />
-      <mesh position={[0, 0, 0.03]}>
-        <planeGeometry args={[w, h]} />
-        <meshStandardMaterial map={tex} roughness={0.8} />
-      </mesh>
-    </group>
-  );
-}
-
-function Lamp({ pos, color = '#ffcf8a', intensity = 6, distance = 9 }: { pos: [number, number, number]; color?: string; intensity?: number; distance?: number }) {
-  return (
-    <group position={pos}>
-      <mesh>
-        <sphereGeometry args={[0.12, 12, 8]} />
-        <meshStandardMaterial color={color} emissive={color} emissiveIntensity={2} />
-      </mesh>
-      <pointLight color={color} intensity={intensity * 3} distance={distance * 1.3} decay={1.4} />
-    </group>
+    <Model
+      name={MODELS.frame}
+      position={pos}
+      rotation={[0, rotY, 0]}
+      scale={scale}
+      fallback={
+        <group>
+          <Bx p={[0, 0, 0]} s={[0.6 * scale + 0.16, 0.46 * scale + 0.16, 0.05]} m={MAT.brass()} />
+          <mesh position={[0, 0, 0.03]}>
+            <planeGeometry args={[0.6 * scale, 0.46 * scale]} />
+            <meshStandardMaterial map={tex} roughness={0.8} />
+          </mesh>
+        </group>
+      }
+    />
   );
 }
 
@@ -186,11 +214,11 @@ function Fire() {
     if (flame.current) flame.current.scale.y = f;
   });
   return (
-    <group position={[-9.55, 0, 5]}>
-      <pointLight ref={light} position={[0.6, 0.6, 0]} color="#ff8a3a" intensity={5} distance={7} decay={1.6} />
-      <mesh ref={flame} position={[0.1, 0.35, 0]}>
-        <coneGeometry args={[0.28, 0.6, 8]} />
-        <meshStandardMaterial color="#ff7a20" emissive="#ff6a10" emissiveIntensity={2.5} transparent opacity={0.9} />
+    <group position={[-9.78, 0, 5]}>
+      <pointLight ref={light} position={[0.7, 0.6, 0]} color="#ff8a3a" intensity={5} distance={7} decay={1.6} />
+      <mesh ref={flame} position={[0.12, 0.38, 0]}>
+        <coneGeometry args={[0.24, 0.55, 10]} />
+        <meshStandardMaterial color="#ff7a20" emissive="#ff6a10" emissiveIntensity={2.5} transparent opacity={0.88} />
       </mesh>
     </group>
   );
@@ -214,6 +242,21 @@ function Lightning() {
   return <ambientLight ref={amb} color="#5a7394" intensity={0.55} />;
 }
 
+/** Steel office chair with a five-star base. */
+function OfficeChair({ p, rotY = 0 }: { p: [number, number, number]; rotY?: number }) {
+  return (
+    <group position={p} rotation={[0, rotY, 0]}>
+      {[0, 1, 2, 3, 4].map((i) => (
+        <Bx key={i} p={[Math.sin((i / 5) * Math.PI * 2) * 0.16, 0.05, Math.cos((i / 5) * Math.PI * 2) * 0.16]} s={[0.04, 0.03, 0.32]} r={[0, (i / 5) * Math.PI * 2, 0]} m={MAT.chrome()} />
+      ))}
+      <Bx p={[0, 0.25, 0]} s={[0.04, 0.4, 0.04]} m={MAT.chrome()} />
+      <Bx p={[0, 0.47, 0]} s={[0.46, 0.07, 0.44]} m={MAT.leather()} />
+      <Bx p={[0, 0.8, -0.2]} s={[0.42, 0.42, 0.06]} m={MAT.leather()} />
+      <Bx p={[0, 0.62, -0.2]} s={[0.04, 0.2, 0.03]} m={MAT.chrome()} />
+    </group>
+  );
+}
+
 export function Mansion() {
   const camTexs = useMemo(
     () =>
@@ -232,179 +275,147 @@ export function Mansion() {
       <fog attach="fog" args={['#101216', 7, 24]} />
 
       {/* ============ HALL ============ */}
-      <Lamp pos={[5, 3.0, 5]} intensity={9} distance={11} />
-      <B p={[5, 3.25, 5]} s={[0.05, 0.3, 0.05]} c="#C89B55" m={0.8} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[5, 0.01, 5]}>
-        <planeGeometry args={[2.2, 7]} />
-        <meshStandardMaterial color="#5a1e24" roughness={1} />
-      </mesh>
+      <Chandelier x={5} z={5} intensity={9} distance={11} />
+      <Rug pos={[5, 5]} w={2.2} d={7} />
       <FrontDoor />
       <Porch />
-      <Window pos={[2.2, 1.7, 9.86]} rotY={Math.PI} w={1.1} />
-      <Window pos={[7.8, 1.7, 9.86]} rotY={Math.PI} w={1.1} />
-      <B p={[9.55, 0.45, 5]} s={[0.5, 0.9, 1.8]} c="#2c1e15" />
-      <Lamp pos={[9.55, 1.25, 5.5]} intensity={2.5} distance={4} />
-      <Painting pos={[9.86, 2.0, 5]} rotY={-Math.PI / 2} hue={210} />
-      <B p={[9, 0.9, 9]} s={[0.08, 1.8, 0.08]} c="#2c1e15" />
-      <B p={[9, 1.6, 9]} s={[0.25, 0.5, 0.25]} c="#1a1a1d" r={0.9} />
-      <B p={[2.5, 0.5, 4.5]} s={[0.7, 1.0, 0.7]} c="#2e2a2c" r={0.4} />
-      <mesh position={[2.5, 1.2, 4.5]}>
-        <icosahedronGeometry args={[0.22, 0]} />
-        <meshStandardMaterial color="#8a7d6b" roughness={0.3} metalness={0.4} />
-      </mesh>
-      {/* umbrella stand + umbrella (clue) */}
-      <B p={[1.0, 0.3, 8.6]} s={[0.36, 0.6, 0.36]} c="#6d5532" m={0.7} r={0.35} />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[1.0, 0.012, 8.6]}>
-        <circleGeometry args={[0.55, 24]} />
-        <meshStandardMaterial color="#1a2a3a" roughness={0.05} metalness={0.4} transparent opacity={0.8} />
-      </mesh>
+      <DecoWindow pos={[2.2, 2.05, 9.86]} rotY={Math.PI} w={1.0} h={1.6} />
+      <DecoWindow pos={[7.8, 2.05, 9.86]} rotY={Math.PI} w={1.0} h={1.6} />
+      {[3.35, 6.65].map((x) => (
+        <Pilaster key={'n' + x} pos={[x, 0, 0.12]} rotY={0} />
+      ))}
+      {[3.35, 6.65].map((x) => (
+        <Pilaster key={'s' + x} pos={[x, 0, 9.88]} rotY={Math.PI} />
+      ))}
+      {[3.3, 6.7].map((z) => (
+        <FanSconce key={z} p={[0.12, 2.05, z]} rotY={Math.PI / 2} />
+      ))}
+      <DecoConsole p={[9.55, 0, 5]} rotY={-Math.PI / 2} />
+      <DecoTableLamp p={[9.55, 0.9, 5.6]} />
+      <Model name={MODELS.mirror} position={[9.87, 1.98, 5]} rotation={[0, -Math.PI / 2, 0]} scale={1.7} fallback={<FramedPainting pos={[0, 0, 0]} rotY={0} hue={210} />} />
+      <CoatStand p={[9, 0, 9]} />
+      <Model
+        name={MODELS.clock}
+        position={[9.55, 0, 1.3]}
+        rotation={[0, -Math.PI / 2, 0]}
+        fallback={<Bx p={[0, 1.0, 0]} s={[0.5, 2.0, 0.4]} m={MAT.mahoganyDark()} />}
+      />
+      <PedestalVase p={[2.5, 0, 4.5]} />
+      <UmbrellaStand p={[1.0, 0, 8.6]} />
 
       {/* ============ LIVING ROOM ============ */}
-      <Lamp pos={[-5, 3.0, 5]} intensity={5} distance={10} />
+      <Chandelier x={-5} z={5} intensity={5} distance={10} />
+      <Rug pos={[-6.5, 5]} w={4} d={4.5} rotY={Math.PI / 2} />
       <Fire />
-      <Interactable id="obj:fireplace" position={[-9.6, 0, 5]}>
-        <B p={[0, 0.7, -0.95]} s={[0.7, 1.4, 0.3]} c="#3d3a3f" />
-        <B p={[0, 0.7, 0.95]} s={[0.7, 1.4, 0.3]} c="#3d3a3f" />
-        <B p={[0, 1.5, 0]} s={[0.8, 0.2, 2.4]} c="#3d3a3f" />
-        <B p={[0, 2.3, 0]} s={[0.3, 1.4, 1.6]} c="#2e2b30" />
-        <B p={[-0.2, 0.6, 0]} s={[0.2, 1.2, 1.6]} c="#0b0807" />
+      <Interactable id="obj:fireplace" position={[-9.88, 0, 5]}>
+        <MarbleFireplace />
       </Interactable>
-      <Painting pos={[-9.7, 2.4, 5]} rotY={Math.PI / 2} hue={20} w={1.1} h={0.8} />
-      <B p={[-5.4, 0.25, 5]} s={[1, 0.5, 2.4]} c="#3e2a2a" r={0.95} />
-      <B p={[-4.95, 0.65, 5]} s={[0.25, 0.8, 2.4]} c="#3e2a2a" r={0.95} />
-      <B p={[-5.4, 0.45, 3.85]} s={[1, 0.4, 0.2]} c="#3e2a2a" r={0.95} />
-      <B p={[-5.4, 0.45, 6.15]} s={[1, 0.4, 0.2]} c="#3e2a2a" r={0.95} />
-      <B p={[-7.2, 0.35, 5]} s={[0.8, 0.08, 1.4]} c="#1f140e" r={0.3} />
-      <B p={[-7.2, 0.17, 5]} s={[0.7, 0.34, 1.2]} c="#160f0b" />
-      {[1.8, 8.3].map((z) => (
-        <group key={z} position={[-7.6, 0, z]}>
-          <B p={[0, 0.25, 0]} s={[0.8, 0.5, 0.8]} c="#5a3b25" r={0.9} />
-          <B p={[-0.33, 0.7, 0]} s={[0.15, 0.6, 0.8]} c="#5a3b25" r={0.9} />
-        </group>
+      <FramedPainting pos={[-9.86, 2.3, 5]} rotY={Math.PI / 2} hue={20} scale={2.1} />
+      <Model
+        name={MODELS.sofa}
+        position={[-5.25, 0, 5]}
+        rotation={[0, -Math.PI / 2, 0]}
+        scale={0.9}
+        fallback={
+          <group>
+            <Bx p={[-0.15, 0.25, 0]} s={[1, 0.5, 2.4]} m={MAT.leather()} />
+            <Bx p={[0.3, 0.65, 0]} s={[0.25, 0.8, 2.4]} m={MAT.leather()} />
+          </group>
+        }
+      />
+      {(
+        [
+          [1.8, 0],
+          [8.3, Math.PI],
+        ] as const
+      ).map(([z, ry]) => (
+        <Model
+          key={z}
+          name={MODELS.armchair}
+          position={[-7.6, 0, z]}
+          rotation={[0, ry, 0]}
+          fallback={<Bx p={[0, 0.25, 0]} s={[0.8, 0.5, 0.8]} m={MAT.velvetBurgundy()} />}
+        />
       ))}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-6.5, 0.01, 5]}>
-        <planeGeometry args={[4, 4.5]} />
-        <meshStandardMaterial color="#2c3b4a" roughness={1} />
-      </mesh>
-      <B p={[-9.4, 0.5, 2.6]} s={[0.6, 1.0, 1.2]} c="#3b2416" r={0.5} />
+      <CoffeeTable p={[-7.2, 0, 5]} />
+      <Secretary p={[-9.4, 0, 2.6]} rotY={Math.PI / 2} />
       <Interactable id="obj:photo" position={[-5.5, 1.8, 9.86]} rotation={[0, Math.PI, 0]}>
-        <B p={[0, 0, 0]} s={[0.9, 0.72, 0.05]} c="#C89B55" m={0.7} r={0.35} />
-        <mesh position={[0, 0, 0.03]}>
-          <planeGeometry args={[0.78, 0.6]} />
-          <meshStandardMaterial map={photoTex} />
+        <Bx p={[0, 0, 0]} s={[0.9, 0.72, 0.05]} m={MAT.brass()} />
+        <Bx p={[0, 0, 0.012]} s={[0.8, 0.62, 0.04]} m={MAT.ebony()} />
+        <mesh position={[0, 0, 0.034]}>
+          <planeGeometry args={[0.7, 0.54]} />
+          <meshStandardMaterial map={photoTex} roughness={0.6} />
         </mesh>
       </Interactable>
-      <Window pos={[-2.2, 1.7, 9.86]} rotY={Math.PI} />
-      <Window pos={[-9.86, 1.7, 8.4]} rotY={Math.PI / 2} w={1.2} />
-      <B p={[-1, 0.8, 9.2]} s={[0.05, 1.6, 0.05]} c="#1a1a1a" />
-      <Lamp pos={[-1, 1.7, 9.2]} intensity={2.5} distance={5} />
+      <DecoWindow pos={[-2.2, 2.05, 9.86]} rotY={Math.PI} />
+      <DecoWindow pos={[-9.86, 2.05, 8.4]} rotY={Math.PI / 2} w={1.1} />
+      <FloorLamp p={[-1, 0, 9.2]} light={4} />
 
       {/* ============ OFFICE / LIBRARY ============ */}
-      <Lamp pos={[-5, 3.0, -4]} intensity={3} distance={9} color="#e8c48a" />
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[-5, 0.01, -6]}>
-        <planeGeometry args={[4.5, 3.5]} />
-        <meshStandardMaterial color="#3d1d1f" roughness={1} />
-      </mesh>
+      <Chandelier x={-5} z={-4.5} intensity={3} distance={9} />
+      <Rug pos={[-5, -6]} w={4.5} d={3.5} colors={['#1d2a3a', '#c89b55', '#0e1218']} />
       <Interactable id="obj:desk" position={[-5, 0, -6.8]}>
-        <B p={[0, 0.78, 0]} s={[2.2, 0.08, 1.0]} c="#4a2412" r={0.35} />
-        <B p={[-0.85, 0.38, 0]} s={[0.45, 0.76, 0.9]} c="#3e1e10" />
-        <B p={[0.85, 0.38, 0]} s={[0.45, 0.76, 0.9]} c="#3e1e10" />
+        <MahoganyDesk />
       </Interactable>
-      {/* banker's lamp */}
-      <B p={[-4.2, 0.95, -7.05]} s={[0.05, 0.3, 0.05]} c="#C89B55" m={0.8} />
-      <mesh position={[-4.2, 1.12, -7.0]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.09, 0.09, 0.4, 12, 1, false, 0, Math.PI]} />
-        <meshStandardMaterial color="#1f5a3a" emissive="#1f5a3a" emissiveIntensity={0.4} side={THREE.DoubleSide} />
-      </mesh>
+      <BankersLamp p={[-4.25, 0.81, -7.05]} />
       <pointLight position={[-4.3, 1.05, -6.7]} intensity={4} distance={4} decay={1.6} color="#ffd59a" />
-      <B p={[-5, 0.45, -7.8]} s={[0.55, 0.08, 0.55]} c="#2a1a12" />
-      <B p={[-5, 0.85, -8.05]} s={[0.55, 0.8, 0.08]} c="#5a1e24" r={0.9} />
-      {/* bookshelves */}
+      <Model
+        name={MODELS.deskChair}
+        position={[-5, 0, -7.85]}
+        fallback={<Bx p={[0, 0.45, 0]} s={[0.55, 0.08, 0.55]} m={MAT.velvetGreen()} />}
+      />
       <Interactable id="obj:bookshelf" position={[0, 0, 0]}>
-        {[-8.2, -5.5, -2.8].map((z) => (
-          <Shelf key={z} pos={[-9.65, 0, z]} rotY={Math.PI / 2} />
+        {[-8.2, -5.5, -2.8].map((z, i) => (
+          <Bookcase key={z} pos={[-9.65, 0, z]} rotY={Math.PI / 2} seed={i + 1} />
         ))}
       </Interactable>
-      {[-8.2, -5.2].map((x) => (
-        <Shelf key={x} pos={[x, 0, -9.65]} rotY={0} />
+      {[-8.2, -5.2].map((x, i) => (
+        <Bookcase key={x} pos={[x, 0, -9.65]} rotY={0} seed={i + 7} />
       ))}
-      {/* side cabinet & broken clock */}
-      <B p={[-1.0, 0.5, -8.6]} s={[1.0, 1.0, 0.5]} c="#3b2416" />
-      <Window pos={[-2.6, 1.8, -9.86]} rotY={0} />
-      <Painting pos={[-0.14, 2.0, -2.5]} rotY={-Math.PI / 2} hue={40} />
+      <SideCabinet p={[-1.0, 0, -8.6]} />
+      <DecoWindow pos={[-2.6, 2.05, -9.86]} rotY={0} w={1.2} />
+      <FramedPainting pos={[-0.13, 2.1, -2.5]} rotY={-Math.PI / 2} hue={40} />
 
       {/* ============ SECURITY ROOM ============ */}
-      <Lamp pos={[5, 3.1, -5]} intensity={4} distance={10} color="#b9d4ff" />
-      <B p={[5.5, 0.78, -9.25]} s={[5.0, 0.08, 1.0]} c="#2b2f36" m={0.3} r={0.5} />
-      <B p={[5.5, 0.37, -9.6]} s={[5.0, 0.74, 0.3]} c="#1d2026" />
-      <Interactable id="obj:monitors" position={[5.5, 0, -9.82]}>
+      <EnamelPendant p={[5, WALL_H - 0.7, -5]} light={12} />
+      <EnamelPendant p={[5.5, WALL_H - 0.7, -8.4]} light={4} />
+      {/* steel desk */}
+      <group position={[5.5, 0, -9.25]}>
+        <Bx p={[0, 0.78, 0]} s={[5.0, 0.05, 1.0]} m={MAT.ebony()} />
+        <Bx p={[0, 0.75, 0]} s={[5.02, 0.02, 1.02]} m={MAT.chrome()} />
+        <Bx p={[0, 0.38, -0.35]} s={[5.0, 0.74, 0.3]} m={MAT.steel()} />
+        {[-2.1, 2.1].map((x) => (
+          <group key={x} position={[x, 0, 0.05]}>
+            <Bx p={[0, 0.38, 0]} s={[0.7, 0.74, 0.9]} m={MAT.steel()} />
+            {[0, 1, 2].map((i) => (
+              <group key={i} position={[0, 0.62 - i * 0.22, 0.455]}>
+                <Bx p={[0, 0, 0]} s={[0.64, 0.19, 0.012]} m={MAT.steel()} />
+                <Bx p={[0, 0, 0.012]} s={[0.16, 0.02, 0.02]} m={MAT.chrome()} />
+              </group>
+            ))}
+          </group>
+        ))}
+      </group>
+      <Telephone p={[6.9, 0.81, -9.0]} rotY={-0.3} />
+      <Lathe p={[7.6, 0.81, -9.05]} profile={[[0, 0], [0.09, 0], [0.09, 0.12], [0.085, 0.12], [0.085, 0.01], [0, 0.01]]} m={MAT.chrome()} />
+      <Interactable id="obj:monitors" position={[5.5, 0.12, -9.82]}>
         {camTexs.map((t, i) => (
           <group key={i} position={[(i % 3) * 1.25 - 1.25, 1.45 + Math.floor(i / 3) * 0.78, 0]}>
-            <B p={[0, 0, 0]} s={[1.15, 0.7, 0.1]} c="#0b0c0e" />
-            <mesh position={[0, 0, 0.06]}>
+            <Bx p={[0, 0, 0]} s={[1.15, 0.7, 0.1]} m={MAT.ebony()} />
+            <Bx p={[0, 0, 0.051]} s={[1.08, 0.64, 0.004]} m={MAT.chrome()} />
+            <mesh position={[0, 0, 0.056]}>
               <planeGeometry args={[1.02, 0.6]} />
               <meshStandardMaterial map={t} emissive="#ffffff" emissiveMap={t} emissiveIntensity={0.9} />
             </mesh>
           </group>
         ))}
       </Interactable>
-      <pointLight position={[5.5, 1.8, -8.6]} color="#7fb0ff" intensity={2.5} distance={5} />
-      <B p={[5.6, 0.45, -8.2]} s={[0.55, 0.08, 0.55]} c="#15171b" />
-      <B p={[5.6, 0.85, -7.95]} s={[0.55, 0.8, 0.08]} c="#15171b" />
-      {[-7.6, -6.9, -6.2, -5.5].map((z) => (
-        <B key={z} p={[9.62, 1.0, z]} s={[0.5, 2.0, 0.66]} c="#3a4552" m={0.5} r={0.45} />
-      ))}
-      <Window pos={[9.86, 1.7, -3]} rotY={-Math.PI / 2} />
+      <pointLight position={[5.5, 1.9, -8.6]} color="#7fb0ff" intensity={2.5} distance={5} />
+      <OfficeChair p={[5.6, 0, -8.2]} rotY={Math.PI} />
+      <Lockers p={[9.62, 0, -6.55]} rotY={-Math.PI / 2} count={4} />
+      <DecoWindow pos={[9.86, 2.05, -3]} rotY={-Math.PI / 2} />
 
       <CaseContent />
     </>
-  );
-}
-
-const BOOK_COLORS = ['#5a1e24', '#1f3550', '#2f4a2e', '#6d5532', '#3b2a1e', '#4a2a4a', '#7a6a4a'];
-
-function Shelf({ pos, rotY }: { pos: [number, number, number]; rotY: number }) {
-  const books = useMemo(() => {
-    const out: { x: number; y: number; w: number; h: number; c: string }[] = [];
-    for (let row = 0; row < 5; row++) {
-      let x = -1.1;
-      while (x < 1.05) {
-        const w = 0.06 + Math.random() * 0.06;
-        const h = 0.3 + Math.random() * 0.15;
-        out.push({ x: x + w / 2, y: 0.3 + row * 0.6 + h / 2, w, h, c: BOOK_COLORS[(Math.random() * BOOK_COLORS.length) | 0] });
-        x += w + 0.01;
-      }
-    }
-    return out;
-  }, []);
-  // Instanced books: one draw call per shelf.
-  const ref = useRef<THREE.InstancedMesh>(null);
-  useEffect(() => {
-    const m = ref.current!;
-    const o = new THREE.Object3D();
-    const col = new THREE.Color();
-    books.forEach((b, i) => {
-      o.position.set(b.x, b.y, 0.05);
-      o.scale.set(b.w, b.h, 0.3);
-      o.updateMatrix();
-      m.setMatrixAt(i, o.matrix);
-      m.setColorAt(i, col.set(b.c));
-    });
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  }, [books]);
-  return (
-    <group position={pos} rotation={[0, rotY, 0]}>
-      <B p={[0, 1.5, -0.12]} s={[2.4, 3.0, 0.08]} c="#24170f" />
-      {[0, 1, 2, 3, 4, 5].map((r) => (
-        <B key={r} p={[0, 0.27 + r * 0.6, 0]} s={[2.4, 0.05, 0.4]} c="#3b2416" />
-      ))}
-      <B p={[-1.2, 1.5, 0]} s={[0.06, 3.0, 0.4]} c="#3b2416" />
-      <B p={[1.2, 1.5, 0]} s={[0.06, 3.0, 0.4]} c="#3b2416" />
-      <instancedMesh ref={ref} args={[undefined, undefined, books.length]}>
-        <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial roughness={0.8} />
-      </instancedMesh>
-    </group>
   );
 }

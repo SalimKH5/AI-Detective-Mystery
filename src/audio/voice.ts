@@ -1,7 +1,7 @@
 // Voice-over.
-//  - ARIA uses Kokoro TTS (local server, French voice ff_siwis) through the dev API /api/tts.
-//  - Suspects use the browser's speech synthesis (distinct French voices).
-//  - If Kokoro is not running (or on the static Vercel deploy), ARIA falls back to the browser voice.
+//  - When Kokoro TTS is available (local server via /api/tts), EVERY character uses a natural
+//    neural voice: ARIA = ff_siwis (native French), suspects = distinct Kokoro voices speaking French.
+//  - Without Kokoro (or if a request fails), the browser's speech synthesis is used instead.
 // Every spoken line is also shown as a subtitle (sound is never the only channel).
 import type { CaseData } from '../data/mystery';
 import { duckAmbience } from './sound';
@@ -15,9 +15,13 @@ interface VoiceProfile {
   pitch: number;
   rate: number;
   idx: number; // which matching system voice to prefer (so suspects differ)
+  kokoro: string; // Kokoro voice id
 }
 
-const ARIA_PROFILE: VoiceProfile = { gender: 'm', pitch: 0.8, rate: 1.05, idx: 0 }; // browser fallback
+// Best-graded Kokoro voices; ARIA keeps the only native French voice.
+const KOKORO_FEMALE = ['af_heart', 'af_bella', 'af_nicole'];
+const KOKORO_MALE = ['am_michael', 'bm_george', 'am_fenrir'];
+const ARIA_PROFILE: VoiceProfile = { gender: 'm', pitch: 0.8, rate: 1.05, idx: 0, kokoro: 'ff_siwis' };
 let PROFILES: Record<string, VoiceProfile> = {};
 
 /** Map the active case's suspects to distinct browser voices. */
@@ -25,7 +29,11 @@ export function registerSuspectVoices(c: CaseData) {
   let f = 0;
   let m = 1; // ARIA takes the first male voice
   PROFILES = Object.fromEntries(
-    c.suspects.map((s) => [s.id, { gender: s.look.female ? 'f' : 'm', pitch: s.voice.pitch, rate: s.voice.rate, idx: s.look.female ? f++ : m++ } as VoiceProfile]),
+    c.suspects.map((s) => {
+      const idx = s.look.female ? f++ : m++;
+      const kokoroVoice = s.look.female ? KOKORO_FEMALE[idx % KOKORO_FEMALE.length] : KOKORO_MALE[(idx - 1) % KOKORO_MALE.length];
+      return [s.id, { gender: s.look.female ? 'f' : 'm', pitch: s.voice.pitch, rate: s.voice.rate, idx, kokoro: kokoroVoice } as VoiceProfile];
+    }),
   );
 }
 const profileOf = (sp: Speaker) => (sp === 'aria' ? ARIA_PROFILE : PROFILES[sp] || ARIA_PROFILE);
@@ -37,7 +45,7 @@ interface Item {
   speaker: Speaker;
   text: string;
   parts: string[];
-  audio?: Promise<string | null>; // Kokoro blob URL (ARIA only)
+  audio?: Promise<string | null>; // Kokoro blob URL
 }
 
 let voices: SpeechSynthesisVoice[] = [];
@@ -102,13 +110,14 @@ function split(text: string) {
 }
 
 /** Fetch Kokoro audio for a line (cached). Resolves null on any failure → browser fallback. */
-function kokoroAudio(text: string): Promise<string | null> {
-  const hit = ttsCache.get(text);
+function kokoroAudio(text: string, voice: string, speed: number): Promise<string | null> {
+  const key = `${voice}|${speed}|${text}`;
+  const hit = ttsCache.get(key);
   if (hit) return hit;
   const p = fetch(`${API_BASE}/api/tts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify({ text, voice, speed }),
     signal: AbortSignal.timeout(20000),
   })
     .then(async (r) => {
@@ -117,10 +126,10 @@ function kokoroAudio(text: string): Promise<string | null> {
     })
     .catch(() => null)
     .then((url) => {
-      if (!url) ttsCache.delete(text); // retry later
+      if (!url) ttsCache.delete(key); // retry later
       return url;
     });
-  ttsCache.set(text, p);
+  ttsCache.set(key, p);
   return p;
 }
 
@@ -195,7 +204,8 @@ export function speak(speaker: Speaker, text: string, interrupt = false) {
   }
   if (interrupt) stopVoice();
   // Prefetch Kokoro audio right away so queued lines play without gaps.
-  const audio = speaker === 'aria' && kokoro ? kokoroAudio(t) : undefined;
+  const prof = profileOf(speaker);
+  const audio = kokoro ? kokoroAudio(t, prof.kokoro, speaker === 'aria' ? 1 : prof.rate) : undefined;
   queue.push({ speaker, parts: split(t), text: t, audio });
   if (!busy) next();
 }

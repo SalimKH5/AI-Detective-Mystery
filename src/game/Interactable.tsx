@@ -23,6 +23,13 @@ export function Interactable({
   useEffect(() => {
     const g = ref.current!;
     g.userData.interactId = id;
+    // Shared materials would light up every object using them: give this object its own copies.
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || o.userData.ownMaterial) return;
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map((m) => m.clone()) : mesh.material.clone();
+      o.userData.ownMaterial = true;
+    });
     interactTargets.add(g);
     return () => {
       interactTargets.delete(g);
